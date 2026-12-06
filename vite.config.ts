@@ -19,7 +19,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-      '@': resolve(__dirname, 'src')
+      '@': resolve(import.meta.dirname, 'src')
     }
   },
   server: {
@@ -42,19 +42,19 @@ export default defineConfig({
   define: {
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV || 'production')
   },
-  build: {
-    lib: {
-      entry: resolve(__dirname, 'src/index.ts'),
-      name: 'TollgateUI',
-      fileName: (format) => `tollgate-ui.${format === 'es' ? 'js' : format + '.cjs'}`,
-      formats: ['es', 'umd']
-    },
-    rollupOptions: {
-      // 外部依存にしない（単体バンドルで即座に動くようにする）
-      output: {
-        exports: 'named',
-        globals: {}
+    build: {
+      lib: {
+        entry: resolve(import.meta.dirname, 'src/index.ts'),
+        name: 'TollgateUI',
+        fileName: (format) => `tollgate-ui.${format === 'es' ? 'js' : format + '.cjs'}`,
+        formats: ['es', 'umd']
+      },
+      rolldownOptions: {
+        // 外部依存にしない（単体バンドルで即座に動くようにする）
+        output: {
+          exports: 'named',
+          globals: {}
+        }
       }
     }
-  }
 })
