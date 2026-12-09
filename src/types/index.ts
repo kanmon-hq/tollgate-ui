@@ -23,6 +23,7 @@ export interface TollgateKey {
   rotation?: RotationMeta
   rotation_meta?: RotationMeta
   expires_at?: number
+  ttl_seconds?: number
   created_at: string
   updated_at: string
 }
@@ -44,6 +45,8 @@ export interface UpdateKeyInput {
   rate_limit_rpm?: number
   monthly_quota?: number
   allow_self_rotate?: boolean
+  expires_in?: number
+  expires_at?: number
 }
 
 export interface CreateKeyOutput extends TollgateKey {
@@ -56,6 +59,7 @@ export interface RotateKeyOutput {
   key_prefix: string
   new_raw_key: string
   grace_period_expires_at: string
+  expires_at?: number
   key?: TollgateKey
 }
 

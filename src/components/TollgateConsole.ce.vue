@@ -246,12 +246,15 @@ const showRawKeyModal = ref(false)
 const showEditModal = ref(false)
 const editingKey = ref<TollgateKey | null>(null)
 
+type ExpiresInMode = 'keep' | '0' | '604800' | '2592000' | '7776000' | '31536000'
+
 const editKeyForm = ref({
   name: '',
   scopes: [] as string[],
   rate_limit_rpm: 600,
   monthly_quota: 0,
-  allow_self_rotate: false
+  allow_self_rotate: false,
+  expires_in_mode: 'keep' as ExpiresInMode
 })
 
 const newlyCreatedRawKey = ref('')
@@ -548,7 +551,8 @@ function openEditModal(key: TollgateKey) {
     scopes: [...(key.scopes || [])],
     rate_limit_rpm: key.rate_limit_rpm || 600,
     monthly_quota: key.monthly_quota || 0,
-    allow_self_rotate: !!key.allow_self_rotate
+    allow_self_rotate: !!key.allow_self_rotate,
+    expires_in_mode: 'keep'
   }
   editScopeInput.value = ''
   showEditModal.value = true
@@ -557,15 +561,20 @@ function openEditModal(key: TollgateKey) {
 async function submitUpdateKey() {
   if (!editingKey.value) return
   try {
+    const payload: UpdateKeyInput = {
+      name: editKeyForm.value.name.trim(),
+      scopes: editKeyForm.value.scopes,
+      rate_limit_rpm: Number(editKeyForm.value.rate_limit_rpm),
+      monthly_quota: Number(editKeyForm.value.monthly_quota),
+      allow_self_rotate: editKeyForm.value.allow_self_rotate
+    }
+    if (editKeyForm.value.expires_in_mode !== 'keep') {
+      payload.expires_in = Number(editKeyForm.value.expires_in_mode)
+    }
+
     const updated = await client.updateKey(
       editingKey.value.key_id,
-      {
-        name: editKeyForm.value.name.trim(),
-        scopes: editKeyForm.value.scopes,
-        rate_limit_rpm: Number(editKeyForm.value.rate_limit_rpm),
-        monthly_quota: Number(editKeyForm.value.monthly_quota),
-        allow_self_rotate: editKeyForm.value.allow_self_rotate
-      },
+      payload,
       editingKey.value.tenant_id
     )
     const idx = keys.value.findIndex((k) => k.key_id === editingKey.value?.key_id)
@@ -616,9 +625,8 @@ async function handleRotate(key: TollgateKey) {
     const res = await client.rotateKey(key.key_id, 24, key.tenant_id)
     newlyCreatedRawKey.value = res.new_raw_key
     newlyCreatedKeyName.value = `${key.name} (新ローテーションキー)`
-    key.status = 'rotating'
     showRawKeyModal.value = true
-    loadGlobalStats()
+    await refreshAll()
   } catch (err: any) {
     alert(err.message || 'ローテーションに失敗しました')
   }
@@ -1744,6 +1752,26 @@ function copyRawKey() {
               min="0"
               class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 focus:outline-none focus:border-cyan-500"
             />
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="font-semibold text-slate-300">有効期限の変更</label>
+              <span class="text-[10px] font-mono" :class="isKeyExpired(editingKey.expires_at) ? 'text-rose-400' : 'text-slate-400'">
+                現在: {{ formatExpiresAt(editingKey.expires_at) }}
+              </span>
+            </div>
+            <select
+              v-model="editKeyForm.expires_in_mode"
+              class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 focus:outline-none focus:border-cyan-500 cursor-pointer"
+            >
+              <option value="keep">変更しない</option>
+              <option value="0">無期限に変更</option>
+              <option value="604800">今から 7日間に設定</option>
+              <option value="2592000">今から 30日間に設定</option>
+              <option value="7776000">今から 90日間に設定</option>
+              <option value="31536000">今から 365日間に設定</option>
+            </select>
           </div>
 
           <label class="flex items-start gap-2.5 p-3 bg-slate-950/60 border border-slate-800 rounded-xl cursor-pointer hover:border-indigo-500/50 transition-colors">
