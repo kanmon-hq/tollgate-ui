@@ -43,6 +43,7 @@ Thumbs.db
 # Coverage / Testing
 coverage/
 .nyc_output/
+.playwright-mcp/
 
 # Package tarballs
 *.tgz
