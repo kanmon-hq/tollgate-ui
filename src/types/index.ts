@@ -18,8 +18,10 @@ export interface TollgateKey {
   current_month: string
   status: KeyStatus
   is_active: boolean
+  allow_self_rotate?: boolean
   last_used_at?: string
   rotation?: RotationMeta
+  rotation_meta?: RotationMeta
   expires_at?: number
   created_at: string
   updated_at: string
@@ -33,6 +35,7 @@ export interface CreateKeyInput {
   rate_limit_rpm?: number
   monthly_quota?: number
   expires_in?: number
+  allow_self_rotate?: boolean
 }
 
 export interface UpdateKeyInput {
@@ -40,6 +43,7 @@ export interface UpdateKeyInput {
   scopes?: string[]
   rate_limit_rpm?: number
   monthly_quota?: number
+  allow_self_rotate?: boolean
 }
 
 export interface CreateKeyOutput extends TollgateKey {
@@ -53,6 +57,13 @@ export interface RotateKeyOutput {
   new_raw_key: string
   grace_period_expires_at: string
   key?: TollgateKey
+}
+
+export interface SelfRevokeKeyOutput {
+  key_id: string
+  key_prefix: string
+  status: string
+  message: string
 }
 
 export interface VerifyKeyResult {

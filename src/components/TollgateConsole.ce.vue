@@ -46,7 +46,8 @@ import type {
   TenantOption,
   VerifyKeyResult,
   KeyStats,
-  ScopeItem
+  ScopeItem,
+  SelfRevokeKeyOutput
 } from '../types'
 
 // Props 定義 (Web Component の attribute / property としてマッピングされる)
@@ -249,7 +250,8 @@ const editKeyForm = ref({
   name: '',
   scopes: [] as string[],
   rate_limit_rpm: 600,
-  monthly_quota: 0
+  monthly_quota: 0,
+  allow_self_rotate: false
 })
 
 const newlyCreatedRawKey = ref('')
@@ -267,15 +269,20 @@ const newKeyForm = ref<CreateKeyInput>({
   scopes: [],
   rate_limit_rpm: 600,
   monthly_quota: 100000,
-  expires_in: 2592000 // 30 days
+  expires_in: 2592000, // 30 days
+  allow_self_rotate: false
 })
 const createError = ref<string | null>(null)
 
-// 検証ツール
+// 検証・セルフサービス テスター
 const verifyInputKey = ref('')
 const verifyInputScope = ref('ai:*')
 const verifyResult = ref<VerifyKeyResult | null>(null)
 const isVerifying = ref(false)
+const selfKeyInfo = ref<TollgateKey | null>(null)
+const selfRevokeResult = ref<SelfRevokeKeyOutput | null>(null)
+const selfServiceError = ref<string | null>(null)
+const isSelfActionRunning = ref(false)
 
 // 利用可能なテナント一覧 (Props 設定値 + サーバー全体の確定実績値)
 const availableTenants = computed(() => {
@@ -524,7 +531,8 @@ async function submitCreateKey() {
       scopes: [],
       rate_limit_rpm: 600,
       monthly_quota: 100000,
-      expires_in: 2592000
+      expires_in: 2592000,
+      allow_self_rotate: false
     }
   } catch (err: any) {
     console.error('Create key failed:', err)
@@ -539,7 +547,8 @@ function openEditModal(key: TollgateKey) {
     name: key.name,
     scopes: [...(key.scopes || [])],
     rate_limit_rpm: key.rate_limit_rpm || 600,
-    monthly_quota: key.monthly_quota || 0
+    monthly_quota: key.monthly_quota || 0,
+    allow_self_rotate: !!key.allow_self_rotate
   }
   editScopeInput.value = ''
   showEditModal.value = true
@@ -554,7 +563,8 @@ async function submitUpdateKey() {
         name: editKeyForm.value.name.trim(),
         scopes: editKeyForm.value.scopes,
         rate_limit_rpm: Number(editKeyForm.value.rate_limit_rpm),
-        monthly_quota: Number(editKeyForm.value.monthly_quota)
+        monthly_quota: Number(editKeyForm.value.monthly_quota),
+        allow_self_rotate: editKeyForm.value.allow_self_rotate
       },
       editingKey.value.tenant_id
     )
@@ -640,6 +650,71 @@ async function runVerify() {
   } finally {
     isVerifying.value = false
   }
+}
+
+async function runSelfLookup() {
+  const raw = verifyInputKey.value.trim()
+  if (!raw) return
+  isSelfActionRunning.value = true
+  selfKeyInfo.value = null
+  selfRevokeResult.value = null
+  selfServiceError.value = null
+  try {
+    selfKeyInfo.value = await client.getSelfKey(raw)
+  } catch (err: any) {
+    selfServiceError.value = err.message || '自己キー情報の取得に失敗しました'
+  } finally {
+    isSelfActionRunning.value = false
+  }
+}
+
+async function runSelfRotate() {
+  const raw = verifyInputKey.value.trim()
+  if (!raw) return
+  if (!confirm('入力された API キー自身でセルフ・ローテーションを実行しますか？\n（allow_self_rotate が有効な active キーのみ実行できます）')) return
+  isSelfActionRunning.value = true
+  selfKeyInfo.value = null
+  selfRevokeResult.value = null
+  selfServiceError.value = null
+  try {
+    const res = await client.selfRotateKey(raw, 24)
+    newlyCreatedRawKey.value = res.new_raw_key
+    newlyCreatedKeyName.value = `Self-Rotated Key (${res.key_prefix}...)`
+    showRawKeyModal.value = true
+    await refreshAll()
+  } catch (err: any) {
+    selfServiceError.value = err.message || 'セルフ・ローテーションに失敗しました'
+  } finally {
+    isSelfActionRunning.value = false
+  }
+}
+
+async function runSelfRevoke() {
+  const raw = verifyInputKey.value.trim()
+  if (!raw) return
+  if (!confirm('入力されたローテーション中の旧 API キー（rotating）を即時失効（revoked）させますか？\nこの操作は取り消せません。')) return
+  isSelfActionRunning.value = true
+  selfKeyInfo.value = null
+  selfRevokeResult.value = null
+  selfServiceError.value = null
+  try {
+    selfRevokeResult.value = await client.selfRevokeKey(raw)
+    await refreshAll()
+  } catch (err: any) {
+    selfServiceError.value = err.message || '自己失効に失敗しました'
+  } finally {
+    isSelfActionRunning.value = false
+  }
+}
+
+function formatExpiresAt(expiresAt?: number): string {
+  if (!expiresAt) return '無期限'
+  return new Date(expiresAt * 1000).toLocaleString('ja-JP')
+}
+
+function isKeyExpired(expiresAt?: number): boolean {
+  if (!expiresAt) return false
+  return expiresAt * 1000 < Date.now()
 }
 
 function copyRawKey() {
@@ -929,10 +1004,13 @@ function copyRawKey() {
               >
                 <!-- キー名称 / プレフィックス -->
                 <td class="py-3 px-4">
-                  <div class="font-bold text-white flex items-center gap-2">
+                  <div class="font-bold text-white flex flex-wrap items-center gap-1.5">
                     <span>{{ k.name }}</span>
-                    <span v-if="k.rotation?.grace_period_expires_at" class="text-[10px] px-1.5 py-0.5 rounded bg-amber-950/80 text-amber-300 border border-amber-800">
+                    <span v-if="k.rotation_meta?.grace_period_expires_at || k.rotation?.grace_period_expires_at" class="text-[10px] px-1.5 py-0.5 rounded bg-amber-950/80 text-amber-300 border border-amber-800">
                       移行中
+                    </span>
+                    <span v-if="k.allow_self_rotate" class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-950/80 text-indigo-300 border border-indigo-800/80">
+                      セルフ更新可
                     </span>
                   </div>
                   <div class="text-[11px] font-mono text-cyan-400/90 mt-0.5">
@@ -969,6 +1047,9 @@ function copyRawKey() {
                     }"></span>
                     {{ k.status }}
                   </span>
+                  <div v-if="k.expires_at" class="text-[10px] font-mono mt-1" :class="isKeyExpired(k.expires_at) ? 'text-rose-400 font-semibold' : 'text-slate-400'">
+                    期限: {{ formatExpiresAt(k.expires_at) }}
+                  </div>
                 </td>
 
                 <!-- レートリミット (RPM) -->
@@ -1106,11 +1187,11 @@ function copyRawKey() {
         </div>
       </div>
 
-      <!-- 単体検証ツール (Verify Key Tester) -->
+      <!-- 単体検証・セルフサービス テスター (Verify & Self-Service Tester) -->
       <div class="bg-slate-900/60 rounded-2xl border border-slate-800 p-5 shadow-xl space-y-4">
         <div class="flex items-center gap-2 pb-2 border-b border-slate-800">
           <ShieldCheck class="w-4 h-4 text-cyan-400" />
-          <h3 class="text-sm font-bold text-white">API キー単体検証・認可シミュレータ (Verify Tester)</h3>
+          <h3 class="text-sm font-bold text-white">API キー単体検証・セルフサービス操作テスター</h3>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1119,7 +1200,7 @@ function copyRawKey() {
             <input
               v-model="verifyInputKey"
               type="text"
-              placeholder="tlgt_live_..."
+              placeholder="tlge-live-..."
               class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs font-mono text-cyan-300 placeholder-slate-600 focus:outline-none focus:border-cyan-500"
             />
           </div>
@@ -1144,6 +1225,32 @@ function copyRawKey() {
           </div>
         </div>
 
+        <!-- セルフサービス操作ボタン群 (ADMIN_API_KEY 不要) -->
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <span class="text-[11px] text-slate-400 font-medium mr-1">キー自身での操作:</span>
+          <button
+            @click="runSelfLookup"
+            :disabled="isSelfActionRunning || !verifyInputKey.trim()"
+            class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 rounded-xl text-xs font-semibold border border-slate-700 transition-colors cursor-pointer"
+          >
+            自己情報取得 (GET /v1/keys/self)
+          </button>
+          <button
+            @click="runSelfRotate"
+            :disabled="isSelfActionRunning || !verifyInputKey.trim()"
+            class="px-3 py-1.5 bg-indigo-950/70 hover:bg-indigo-900/80 disabled:opacity-40 text-indigo-300 rounded-xl text-xs font-semibold border border-indigo-800/80 transition-colors cursor-pointer"
+          >
+            セルフ・ローテーション (POST /v1/keys/self/rotate)
+          </button>
+          <button
+            @click="runSelfRevoke"
+            :disabled="isSelfActionRunning || !verifyInputKey.trim()"
+            class="px-3 py-1.5 bg-rose-950/60 hover:bg-rose-900/70 disabled:opacity-40 text-rose-300 rounded-xl text-xs font-semibold border border-rose-800/80 transition-colors cursor-pointer"
+          >
+            自己失効 (POST /v1/keys/self/revoke)
+          </button>
+        </div>
+
         <!-- 検証結果カード -->
         <div v-if="verifyResult" class="p-4 rounded-xl border text-xs" :class="verifyResult.valid ? 'bg-emerald-950/30 border-emerald-800/60 text-emerald-300' : 'bg-rose-950/30 border-rose-800/60 text-rose-300'">
           <div class="flex items-center gap-2 font-bold mb-2">
@@ -1161,6 +1268,27 @@ function copyRawKey() {
           <div v-else class="text-rose-400 font-mono text-[11px] mt-1">
             理由: {{ verifyResult.reason || '検証できませんでした' }}
           </div>
+        </div>
+
+        <!-- セルフサービス結果 / エラー表示 -->
+        <div v-if="selfServiceError" class="p-3 rounded-xl border bg-rose-950/30 border-rose-800/60 text-rose-300 text-xs font-mono">
+          セルフ操作エラー: {{ selfServiceError }}
+        </div>
+
+        <div v-if="selfKeyInfo" class="p-4 rounded-xl border bg-cyan-950/20 border-cyan-800/60 text-xs space-y-2">
+          <div class="font-bold text-cyan-300">GET /v1/keys/self 結果</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px] text-slate-300">
+            <div><span class="text-slate-500">Key ID:</span> {{ selfKeyInfo.key_id }}</div>
+            <div><span class="text-slate-500">Status:</span> {{ selfKeyInfo.status }}</div>
+            <div><span class="text-slate-500">Self Rotate:</span> {{ selfKeyInfo.allow_self_rotate ? 'true' : 'false' }}</div>
+            <div><span class="text-slate-500">Expires:</span> {{ formatExpiresAt(selfKeyInfo.expires_at) }}</div>
+            <div><span class="text-slate-500">Usage:</span> {{ selfKeyInfo.current_month_usage }} / {{ selfKeyInfo.monthly_quota > 0 ? selfKeyInfo.monthly_quota : '無制限' }}</div>
+            <div class="sm:col-span-3"><span class="text-slate-500">Scopes:</span> {{ (selfKeyInfo.scopes || []).join(', ') || '-' }}</div>
+          </div>
+        </div>
+
+        <div v-if="selfRevokeResult" class="p-3 rounded-xl border bg-amber-950/30 border-amber-800/60 text-amber-300 text-xs font-mono">
+          自己失効完了: {{ selfRevokeResult.key_prefix }}... ({{ selfRevokeResult.status }}) - {{ selfRevokeResult.message }}
         </div>
       </div>
     </div>
@@ -1417,6 +1545,35 @@ function copyRawKey() {
               />
             </div>
           </div>
+
+          <div class="grid grid-cols-2 gap-3 items-start">
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">有効期限 (Expires In)</label>
+              <select
+                v-model.number="newKeyForm.expires_in"
+                class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 focus:outline-none focus:border-cyan-500 cursor-pointer"
+              >
+                <option :value="0">無期限</option>
+                <option :value="604800">7日間</option>
+                <option :value="2592000">30日間</option>
+                <option :value="7776000">90日間</option>
+                <option :value="31536000">365日間</option>
+              </select>
+            </div>
+            <label class="flex items-start gap-2.5 p-2.5 mt-4 bg-slate-950/60 border border-slate-800 rounded-xl cursor-pointer hover:border-indigo-500/50 transition-colors">
+              <input
+                v-model="newKeyForm.allow_self_rotate"
+                type="checkbox"
+                class="mt-0.5 accent-cyan-500 cursor-pointer"
+              />
+              <div>
+                <div class="font-semibold text-slate-200">セルフ・ローテーション許可</div>
+                <div class="text-[10px] text-slate-400 leading-snug">
+                  現行キー自身での <code class="text-indigo-300">/v1/keys/self/rotate</code> 実行を許可
+                </div>
+              </div>
+            </label>
+          </div>
         </div>
 
         <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
@@ -1588,6 +1745,20 @@ function copyRawKey() {
               class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 focus:outline-none focus:border-cyan-500"
             />
           </div>
+
+          <label class="flex items-start gap-2.5 p-3 bg-slate-950/60 border border-slate-800 rounded-xl cursor-pointer hover:border-indigo-500/50 transition-colors">
+            <input
+              v-model="editKeyForm.allow_self_rotate"
+              type="checkbox"
+              class="mt-0.5 accent-cyan-500 cursor-pointer"
+            />
+            <div>
+              <div class="font-semibold text-slate-200">セルフ・ローテーション許可 (allow_self_rotate)</div>
+              <div class="text-[10px] text-slate-400 leading-snug">
+                有効にすると、このキー自身の Bearer トークンで <code class="text-indigo-300">/v1/keys/self/rotate</code> を実行可能になる
+              </div>
+            </div>
+          </label>
         </div>
 
         <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">

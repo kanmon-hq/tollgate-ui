@@ -4,6 +4,7 @@ import type {
   CreateKeyOutput,
   UpdateKeyInput,
   RotateKeyOutput,
+  SelfRevokeKeyOutput,
   VerifyKeyResult,
   KeyStats,
   ScopeItem
@@ -57,23 +58,8 @@ export class TollgateApiClient {
     }
   }
 
-  private async request<T>(path: string, options: RequestInit & { tenantId?: string } = {}): Promise<T> {
+  private async executeRequest<T>(path: string, options: RequestInit, headers: Record<string, string>): Promise<T> {
     const url = `${this.baseUrl}${path}`
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...((options.headers as Record<string, string>) || {})
-    }
-
-    if (this.adminToken) {
-      headers['Authorization'] = `Bearer ${this.adminToken}`
-      headers['X-Admin-Secret'] = this.adminToken
-    }
-
-    const tId = options.tenantId || this.tenantId
-    if (tId) {
-      headers['X-Tenant-ID'] = tId
-    }
-
     const res = await fetch(url, {
       ...options,
       headers
@@ -102,6 +88,34 @@ export class TollgateApiClient {
     }
 
     return (await res.json()) as T
+  }
+
+  private async request<T>(path: string, options: RequestInit & { tenantId?: string } = {}): Promise<T> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...((options.headers as Record<string, string>) || {})
+    }
+
+    if (this.adminToken) {
+      headers['Authorization'] = `Bearer ${this.adminToken}`
+      headers['X-Admin-Secret'] = this.adminToken
+    }
+
+    const tId = options.tenantId || this.tenantId
+    if (tId) {
+      headers['X-Tenant-ID'] = tId
+    }
+
+    return this.executeRequest<T>(path, options, headers)
+  }
+
+  private async requestWithApiKey<T>(path: string, rawKey: string, options: RequestInit = {}): Promise<T> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...((options.headers as Record<string, string>) || {}),
+      Authorization: `Bearer ${rawKey}`
+    }
+    return this.executeRequest<T>(path, options, headers)
   }
 
   async fetchKeys(options?: string | { tenantId?: string; serviceId?: string; limit?: number; cursor?: string }): Promise<{ keys: TollgateKey[]; nextCursor?: string }> {
@@ -242,6 +256,27 @@ export class TollgateApiClient {
     return this.request<VerifyKeyResult>('/v1/admin/verify', {
       method: 'POST',
       body: JSON.stringify({ raw_key: rawKey, required_scope: requiredScope })
+    })
+  }
+
+  async getSelfKey(rawKey: string): Promise<TollgateKey> {
+    return this.requestWithApiKey<TollgateKey>('/v1/keys/self', rawKey, {
+      method: 'GET'
+    })
+  }
+
+  async selfRotateKey(rawKey: string, gracePeriodHours = 24): Promise<RotateKeyOutput> {
+    return this.requestWithApiKey<RotateKeyOutput>('/v1/keys/self/rotate', rawKey, {
+      method: 'POST',
+      body: JSON.stringify({
+        grace_period_hours: gracePeriodHours
+      })
+    })
+  }
+
+  async selfRevokeKey(rawKey: string): Promise<SelfRevokeKeyOutput> {
+    return this.requestWithApiKey<SelfRevokeKeyOutput>('/v1/keys/self/revoke', rawKey, {
+      method: 'POST'
     })
   }
 }
