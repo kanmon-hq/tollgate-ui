@@ -484,6 +484,9 @@ function refreshKeys() {
 
 // 全体更新 (統計 + キー一覧 + スコープ)
 async function refreshAll() {
+  cursorHistory.value = []
+  currentCursor.value = undefined
+  nextCursor.value = undefined
   await Promise.all([loadGlobalStats(), loadAllKeys(), loadAvailableScopes()])
 }
 
@@ -579,7 +582,7 @@ async function submitUpdateKey() {
     )
     const idx = keys.value.findIndex((k) => k.key_id === editingKey.value?.key_id)
     if (idx !== -1 && updated) {
-      keys.value[idx] = { ...keys.value[idx], ...updated }
+      keys.value[idx] = updated
     }
     showEditModal.value = false
     editingKey.value = null
@@ -636,8 +639,7 @@ async function handleDelete(key: TollgateKey) {
   if (!confirm(`APIキー「${key.name}」を完全に削除しますか？\nこの操作は取り消せません。`)) return
   try {
     await client.deleteKey(key.key_id, key.tenant_id)
-    keys.value = keys.value.filter((k) => k.key_id !== key.key_id)
-    loadGlobalStats()
+    await refreshAll()
   } catch (err: any) {
     alert(err.message || '削除に失敗しました')
   }
@@ -718,6 +720,13 @@ async function runSelfRevoke() {
 function formatExpiresAt(expiresAt?: number): string {
   if (!expiresAt) return '無期限'
   return new Date(expiresAt * 1000).toLocaleString('ja-JP')
+}
+
+function formatIsoDate(iso?: string): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleString('ja-JP')
 }
 
 function isKeyExpired(expiresAt?: number): boolean {
@@ -1007,16 +1016,13 @@ function copyRawKey() {
             <tbody class="divide-y divide-slate-800/60 text-slate-200">
               <tr
                 v-for="k in filteredKeys"
-                :key="k.key_id"
+                :key="`${k.key_id}-${k.key_prefix}`"
                 class="hover:bg-slate-800/30 transition-colors"
               >
                 <!-- キー名称 / プレフィックス -->
                 <td class="py-3 px-4">
                   <div class="font-bold text-white flex flex-wrap items-center gap-1.5">
                     <span>{{ k.name }}</span>
-                    <span v-if="k.rotation_meta?.grace_period_expires_at || k.rotation?.grace_period_expires_at" class="text-[10px] px-1.5 py-0.5 rounded bg-amber-950/80 text-amber-300 border border-amber-800">
-                      移行中
-                    </span>
                     <span v-if="k.allow_self_rotate" class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-950/80 text-indigo-300 border border-indigo-800/80">
                       セルフ更新可
                     </span>
@@ -1057,6 +1063,12 @@ function copyRawKey() {
                   </span>
                   <div v-if="k.expires_at" class="text-[10px] font-mono mt-1" :class="isKeyExpired(k.expires_at) ? 'text-rose-400 font-semibold' : 'text-slate-400'">
                     期限: {{ formatExpiresAt(k.expires_at) }}
+                  </div>
+                  <div
+                    v-if="k.status === 'rotating' && (k.rotation_meta?.grace_period_expires_at || k.rotation?.grace_period_expires_at)"
+                    class="text-[10px] font-mono mt-1 text-amber-300"
+                  >
+                    猶予期限: {{ formatIsoDate(k.rotation_meta?.grace_period_expires_at || k.rotation?.grace_period_expires_at) }}
                   </div>
                 </td>
 
@@ -1124,6 +1136,7 @@ function copyRawKey() {
 
                   <!-- ローテーション -->
                   <button
+                    v-if="k.status === 'active'"
                     @click="handleRotate(k)"
                     class="p-1.5 text-slate-400 hover:text-cyan-400 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
                     title="ローテーション (Graceful)"
