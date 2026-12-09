@@ -1,0 +1,11 @@
+{
+    "recommendations": [
+        "google.google-antigravity",
+        "kiro.kiro-for-vscode",
+        "ms-azuretools.vscode-docker",
+        "github.vscode-github-actions",
+        "github.codespaces",
+        "ms-vscode.vscode-github-issue-notebooks",
+        "github.vscode-pull-request-github"
+    ]
+}

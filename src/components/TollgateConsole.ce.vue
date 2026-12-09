@@ -32,7 +32,7 @@ import {
   ChevronLeft,
   ChevronRight,
   X
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { TollgateApiClient } from '../api/client'
 import {
   getDefaultApiBaseUrl,
