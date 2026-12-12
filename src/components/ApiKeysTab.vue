@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Building2, CheckCircle2, ChevronLeft, ChevronRight, Cpu, Edit2, KeyRound, Pause, Play, RefreshCw, RotateCw, ShieldCheck, Trash2, X, XCircle } from '@lucide/vue'
 import { computed, toRefs } from 'vue'
+import { KanmonInput, KanmonPanel } from '@kanmon-hq/kanmon-ui'
 import type { SelfRevokeKeyOutput, TenantOption, TollgateKey, VerifyKeyResult } from '../types'
 
 const props = defineProps<{
@@ -111,12 +112,12 @@ function isKeyExpired(expiresAt?: number): boolean {
         <div class="flex items-center gap-2 bg-slate-900 px-3 py-2 rounded-xl border border-slate-700 shrink-0 focus-within:border-indigo-500 transition-colors">
           <Cpu class="w-4 h-4 text-indigo-400 shrink-0" />
           <span class="text-xs text-slate-400 font-medium">サービス:</span>
-          <input
+          <KanmonInput
             v-model="selectedServiceFilter"
             list="filter-service-options"
             type="text"
             placeholder="全サービス (入力/選択)"
-            class="bg-transparent border-0 text-indigo-300 text-xs font-semibold focus:outline-none w-40 placeholder-slate-500"
+            class="text-indigo-300 text-xs font-semibold w-40"
           />
           <button
             v-if="selectedServiceFilter"
@@ -141,12 +142,12 @@ function isKeyExpired(expiresAt?: number): boolean {
         <div class="flex items-center gap-2 bg-slate-900 px-3 py-2 rounded-xl border border-slate-700 shrink-0 focus-within:border-cyan-500 transition-colors">
           <Building2 class="w-4 h-4 text-cyan-400 shrink-0" />
           <span class="text-xs text-slate-400 font-medium">テナント:</span>
-          <input
+          <KanmonInput
             v-model="selectedTenantFilter"
             list="filter-tenant-options"
             type="text"
             placeholder="全テナント (入力/選択)"
-            class="bg-transparent border-0 text-cyan-300 text-xs font-semibold focus:outline-none w-44 placeholder-slate-500"
+            class="text-cyan-300 text-xs font-semibold w-44"
           />
           <button
             v-if="selectedTenantFilter"
@@ -193,7 +194,7 @@ function isKeyExpired(expiresAt?: number): boolean {
     </div>
 
     <!-- テーブル -->
-    <div class="bg-slate-900/60 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
+    <KanmonPanel padding="none" overflow="hidden" class="shadow-xl">
       <div class="p-4 border-b border-slate-800 flex items-center justify-between">
         <div class="flex items-center gap-2">
           <KeyRound class="w-4 h-4 text-cyan-400" />
@@ -413,7 +414,7 @@ function isKeyExpired(expiresAt?: number): boolean {
           </button>
         </div>
       </div>
-    </div>
+    </KanmonPanel>
 
     <!-- 単体検証・セルフサービス テスター (Verify & Self-Service Tester) -->
     <div class="bg-slate-900/60 rounded-2xl border border-slate-800 p-5 shadow-xl space-y-4">
@@ -425,22 +426,22 @@ function isKeyExpired(expiresAt?: number): boolean {
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div class="md:col-span-2 space-y-2">
           <label class="text-xs font-semibold text-slate-400">生の API キー (Raw API Key)</label>
-          <input
+          <KanmonInput
             v-model="verifyInputKey"
             type="text"
             placeholder="tlge-live-..."
-            class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs font-mono text-cyan-300 placeholder-slate-600 focus:outline-none focus:border-cyan-500"
+            class="text-xs text-cyan-300"
           />
         </div>
 
         <div class="space-y-2">
           <label class="text-xs font-semibold text-slate-400">要求スコープ (Scope)</label>
           <div class="flex gap-2">
-            <input
+            <KanmonInput
               v-model="verifyInputScope"
               type="text"
               placeholder="ai:*"
-              class="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-200 placeholder-slate-600 focus:outline-none focus:border-cyan-500"
+              class="flex-1 text-xs text-slate-200"
             />
             <button
               @click="emit('verify')"

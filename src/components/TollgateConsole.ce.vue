@@ -11,7 +11,7 @@ import {
   Settings,
   Server
 } from '@lucide/vue'
-import { KanmonStatCard } from '@kanmon-hq/kanmon-ui'
+import { KanmonAlert, KanmonStatCard, KanmonTabs } from '@kanmon-hq/kanmon-ui'
 import ApiKeysTab from './ApiKeysTab.vue'
 import SystemOverviewTab from './SystemOverviewTab.vue'
 import CreateKeyModal from './CreateKeyModal.vue'
@@ -216,7 +216,11 @@ const parsedTenants = computed<TenantOption[]>(() => {
 const keys = ref<TollgateKey[]>([])
 const loading = ref(false)
 const errorMessage = ref<string | null>(null)
-const activeTab = ref<'keys' | 'system'>('keys')
+const activeTab = ref('keys')
+const tabs = computed(() => [
+  { id: 'keys', label: 'API キー管理', icon: KeyRound, badge: keys.value.length },
+  { id: 'system', label: 'システム構成 & ルーティング', icon: Sliders }
+])
 
 // フィルター状態 (空文字または 'all' で全件)
 const selectedTenantFilter = ref<string>('')
@@ -790,11 +794,13 @@ function copyRawKey() {
     </div>
 
     <!-- エラーメッセージ通知 -->
-    <div v-if="errorMessage" class="p-4 bg-rose-950/40 border border-rose-800/80 rounded-2xl flex items-center gap-3 text-rose-300 text-xs sm:text-sm">
-      <AlertCircle class="w-5 h-5 text-rose-400 shrink-0" />
-      <span class="flex-1">{{ errorMessage }}</span>
-      <button @click="refreshAll" class="underline font-bold hover:text-rose-100">再試行</button>
-    </div>
+    <KanmonAlert v-if="errorMessage" variant="error">
+      <template #icon><AlertCircle class="w-5 h-5 text-rose-400" /></template>
+      {{ errorMessage }}
+      <template #action>
+        <button @click="refreshAll" class="underline font-bold hover:text-rose-100">再試行</button>
+      </template>
+    </KanmonAlert>
 
     <!-- 4大メトリクスカード (システム全体の確定総数を常に表示) -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -840,28 +846,7 @@ function copyRawKey() {
     </div>
 
     <!-- タブ切り替え -->
-    <div class="flex items-center gap-2 border-b border-slate-800">
-      <button
-        @click="activeTab = 'keys'"
-        class="pb-3 px-4 text-xs sm:text-sm font-bold border-b-2 flex items-center gap-2 transition-colors cursor-pointer"
-        :class="activeTab === 'keys' ? 'border-cyan-500 text-cyan-400' : 'border-transparent text-slate-400 hover:text-slate-200'"
-      >
-        <KeyRound class="w-4 h-4" />
-        <span>API キー管理</span>
-        <span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-800 text-slate-300 font-medium">
-          表示中 {{ keys.length }}
-        </span>
-      </button>
-
-      <button
-        @click="activeTab = 'system'"
-        class="pb-3 px-4 text-xs sm:text-sm font-bold border-b-2 flex items-center gap-2 transition-colors cursor-pointer"
-        :class="activeTab === 'system' ? 'border-cyan-500 text-cyan-400' : 'border-transparent text-slate-400 hover:text-slate-200'"
-      >
-        <Sliders class="w-4 h-4" />
-        <span>システム構成 &amp; ルーティング</span>
-      </button>
-    </div>
+    <KanmonTabs v-model="activeTab" :tabs="tabs" accent="cyan" />
 
 
     <ApiKeysTab v-if="activeTab === 'keys'" :filtered-keys="filteredKeys" :loading="loading"

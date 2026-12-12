@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { toRefs } from 'vue'
-import { KanmonButton, KanmonModal } from '@kanmon-hq/kanmon-ui'
+import { KanmonButton, KanmonInput, KanmonModal } from '@kanmon-hq/kanmon-ui'
 import type { ScopeItem, TollgateKey } from '../types'
 
 type EditKeyForm = {
@@ -69,10 +69,9 @@ function isKeyExpired(expiresAt?: number): boolean {
       <div v-if="editingKey" class="space-y-4 text-xs">
         <div>
           <label class="block font-semibold text-slate-300 mb-1">キー名称</label>
-          <input
+          <KanmonInput
             v-model="editKeyForm.name"
             type="text"
-            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 focus:outline-none focus:border-cyan-500"
           />
         </div>
 
@@ -106,12 +105,12 @@ function isKeyExpired(expiresAt?: number): boolean {
 
           <!-- スコープ直接追加フォーム -->
           <div class="flex items-center gap-2">
-            <input
+            <KanmonInput
               v-model="editScopeInput"
               @keydown.enter.prevent="handleAddEditScope"
               type="text"
               placeholder="カスタムスコープを入力して Enter または追加"
-              class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500 text-xs font-mono"
+              class="flex-1 text-xs"
             />
             <button
               type="button"
@@ -144,21 +143,19 @@ function isKeyExpired(expiresAt?: number): boolean {
 
         <div>
           <label class="block font-semibold text-slate-300 mb-1">レートリミット (RPM)</label>
-          <input
+          <KanmonInput
             v-model.number="editKeyForm.rate_limit_rpm"
             type="number"
             min="0"
-            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 focus:outline-none focus:border-cyan-500"
           />
         </div>
 
         <div>
           <label class="block font-semibold text-slate-300 mb-1">月間クォータ (0 = 無制限)</label>
-          <input
+          <KanmonInput
             v-model.number="editKeyForm.monthly_quota"
             type="number"
             min="0"
-            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 focus:outline-none focus:border-cyan-500"
           />
         </div>
 

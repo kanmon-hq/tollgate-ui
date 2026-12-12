@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { KeyRound } from '@lucide/vue'
-import { KanmonButton, KanmonModal } from '@kanmon-hq/kanmon-ui'
+import { KanmonButton, KanmonInput, KanmonModal } from '@kanmon-hq/kanmon-ui'
+import { computed } from 'vue'
 import type { CreateKeyInput, ScopeItem, TenantOption } from '../types'
 
 defineProps<{
@@ -14,6 +15,22 @@ defineProps<{
 const emit = defineEmits<{ close: []; submit: [] }>()
 const newKeyForm = defineModel<CreateKeyInput>('form', { required: true })
 const newScopeInput = defineModel<string>('scopeInput', { required: true })
+const serviceId = computed({
+  get: () => newKeyForm.value.service_id ?? '',
+  set: (value: string) => { newKeyForm.value.service_id = value }
+})
+const tenantId = computed({
+  get: () => newKeyForm.value.tenant_id ?? '',
+  set: (value: string) => { newKeyForm.value.tenant_id = value }
+})
+const rateLimitRpm = computed({
+  get: () => newKeyForm.value.rate_limit_rpm ?? '',
+  set: (value: string | number) => { newKeyForm.value.rate_limit_rpm = value as number }
+})
+const monthlyQuota = computed({
+  get: () => newKeyForm.value.monthly_quota ?? '',
+  set: (value: string | number) => { newKeyForm.value.monthly_quota = value as number }
+})
 
 function addScopeToNewKey(scope: string) {
   const value = scope.trim()
@@ -61,23 +78,21 @@ function handleAddNewScope() {
       <div class="space-y-4 text-xs">
         <div>
           <label class="block font-semibold text-slate-300 mb-1">キー名称 *</label>
-          <input
+          <KanmonInput
             v-model="newKeyForm.name"
             type="text"
             placeholder="例: AI Engine Production Key"
-            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500"
           />
         </div>
 
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block font-semibold text-slate-300 mb-1">サービス ID *</label>
-            <input
-              v-model="newKeyForm.service_id"
+            <KanmonInput
+              v-model="serviceId"
               list="modal-service-options"
               type="text"
               placeholder="例: billing-svc (必須)"
-              class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500"
             />
             <datalist id="modal-service-options">
               <option v-for="svc in availableServices" :key="svc" :value="svc">{{ svc }}</option>
@@ -85,12 +100,11 @@ function handleAddNewScope() {
           </div>
           <div>
             <label class="block font-semibold text-slate-300 mb-1">テナント ID (任意)</label>
-            <input
-              v-model="newKeyForm.tenant_id"
+            <KanmonInput
+              v-model="tenantId"
               list="modal-tenant-options"
               type="text"
               placeholder="未指定時はサービス専用キー"
-              class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500"
             />
             <datalist id="modal-tenant-options">
               <option v-for="t in availableTenants" :key="t.id" :value="t.id">{{ t.name !== t.id ? `${t.name} (${t.id})` : t.name }}</option>
@@ -128,12 +142,12 @@ function handleAddNewScope() {
 
           <!-- スコープ直接追加フォーム -->
           <div class="flex items-center gap-2">
-            <input
+            <KanmonInput
               v-model="newScopeInput"
               @keydown.enter.prevent="handleAddNewScope"
               type="text"
               placeholder="カスタムスコープを入力して Enter または追加"
-              class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500 text-xs font-mono"
+              class="flex-1 text-xs"
             />
             <button
               type="button"
@@ -167,20 +181,18 @@ function handleAddNewScope() {
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block font-semibold text-slate-300 mb-1">レートリミット (RPM)</label>
-            <input
-              v-model.number="newKeyForm.rate_limit_rpm"
+            <KanmonInput
+              v-model.number="rateLimitRpm"
               type="number"
               min="0"
-              class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 focus:outline-none focus:border-cyan-500"
             />
           </div>
           <div>
             <label class="block font-semibold text-slate-300 mb-1">月間クォータ (0 = 無制限)</label>
-            <input
-              v-model.number="newKeyForm.monthly_quota"
+            <KanmonInput
+              v-model.number="monthlyQuota"
               type="number"
               min="0"
-              class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-slate-100 focus:outline-none focus:border-cyan-500"
             />
           </div>
         </div>

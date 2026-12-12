@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { AlertCircle, CheckCircle2, RefreshCw, RotateCcw, Settings } from '@lucide/vue'
-import { KanmonButton, KanmonModal } from '@kanmon-hq/kanmon-ui'
+import { KanmonButton, KanmonInput, KanmonModal } from '@kanmon-hq/kanmon-ui'
 import { toRefs } from 'vue'
 
 type SettingsForm = {
@@ -54,11 +54,11 @@ const {
             </span>
           </div>
           <div class="relative">
-            <input
+            <KanmonInput
               v-model="settingsForm.apiBaseUrl"
               type="text"
               placeholder="例: http://localhost:8000 または /api"
-              class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-100 font-mono text-xs placeholder-slate-600 focus:outline-none focus:border-cyan-500"
+              class="font-mono text-xs"
             />
           </div>
           <p class="text-[11px] text-slate-400 mt-1">
@@ -73,11 +73,11 @@ const {
               環境変数: {{ defaultEnvAdminToken ? '******' : '(未設定)' }}
             </span>
           </div>
-          <input
+          <KanmonInput
             v-model="settingsForm.adminToken"
             type="password"
             placeholder="admin-secret-key-for-local-dev"
-            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-slate-100 font-mono text-xs placeholder-slate-600 focus:outline-none focus:border-cyan-500"
+            class="font-mono text-xs"
           />
         </div>
 

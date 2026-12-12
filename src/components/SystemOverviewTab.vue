@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Layers, Lock, RotateCw, Sliders } from '@lucide/vue'
+import { KanmonPanel } from '@kanmon-hq/kanmon-ui'
 import type { ScopeItem } from '../types'
 
 defineProps<{ availableScopes: ScopeItem[] }>()
@@ -40,7 +41,7 @@ defineProps<{ availableScopes: ScopeItem[] }>()
     </div>
 
     <!-- 設定可能スコープ & パス認可ルール一覧テーブル -->
-    <div class="bg-slate-900/60 rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
+    <KanmonPanel padding="none" overflow="hidden" class="shadow-xl">
       <div class="p-4 border-b border-slate-800 flex items-center justify-between">
         <div class="flex items-center gap-2">
           <Sliders class="w-4 h-4 text-cyan-400" />
@@ -113,6 +114,6 @@ defineProps<{ availableScopes: ScopeItem[] }>()
           </tbody>
         </table>
       </div>
-    </div>
+    </KanmonPanel>
   </div>
 </template>
