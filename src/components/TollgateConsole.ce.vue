@@ -11,6 +11,7 @@ import {
   Settings,
   Server
 } from '@lucide/vue'
+import { KanmonStatCard } from '@kanmon-hq/kanmon-ui'
 import ApiKeysTab from './ApiKeysTab.vue'
 import SystemOverviewTab from './SystemOverviewTab.vue'
 import CreateKeyModal from './CreateKeyModal.vue'
@@ -797,61 +798,45 @@ function copyRawKey() {
 
     <!-- 4大メトリクスカード (システム全体の確定総数を常に表示) -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <div class="bg-slate-900/80 p-5 rounded-2xl border border-slate-800 shadow-lg relative overflow-hidden group hover:border-cyan-500/30 transition-all">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">登録済みキー総数</span>
-          <div class="p-2 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-            <KeyRound class="w-4 h-4" />
-          </div>
-        </div>
-        <div class="mt-3 flex items-baseline gap-2">
-          <span class="text-2xl sm:text-3xl font-black text-white">{{ globalStats.total_keys }}</span>
-          <span class="text-xs text-slate-500 font-medium">Keys</span>
-        </div>
-        <p class="mt-1 text-[11px] text-slate-400">システム全社確定キー総数</p>
-      </div>
+      <KanmonStatCard
+        label="登録済みキー総数"
+        :value="globalStats.total_keys"
+        unit="Keys"
+        description="システム全社確定キー総数"
+        accent="cyan"
+      >
+        <template #icon><KeyRound class="w-4 h-4" /></template>
+      </KanmonStatCard>
 
-      <div class="bg-slate-900/80 p-5 rounded-2xl border border-slate-800 shadow-lg relative overflow-hidden group hover:border-emerald-500/30 transition-all">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">有効稼働中キー</span>
-          <div class="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-            <ShieldCheck class="w-4 h-4" />
-          </div>
-        </div>
-        <div class="mt-3 flex items-baseline gap-2">
-          <span class="text-2xl sm:text-3xl font-black text-emerald-400">{{ globalStats.active_keys }}</span>
-          <span class="text-xs text-slate-500 font-medium">Keys</span>
-        </div>
-        <p class="mt-1 text-[11px] text-slate-400">アクティブ認可トラフィック</p>
-      </div>
+      <KanmonStatCard
+        label="有効稼働中キー"
+        :value="globalStats.active_keys"
+        unit="Keys"
+        description="アクティブ認可トラフィック"
+        accent="emerald"
+      >
+        <template #icon><ShieldCheck class="w-4 h-4" /></template>
+      </KanmonStatCard>
 
-      <div class="bg-slate-900/80 p-5 rounded-2xl border border-slate-800 shadow-lg relative overflow-hidden group hover:border-indigo-500/30 transition-all">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">当月リクエスト総利用</span>
-          <div class="p-2 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-            <RefreshCw class="w-4 h-4" />
-          </div>
-        </div>
-        <div class="mt-3 flex items-baseline gap-2">
-          <span class="text-2xl sm:text-3xl font-black text-indigo-400">{{ globalStats.total_monthly_usage.toLocaleString() }}</span>
-          <span class="text-xs text-slate-500 font-medium">req</span>
-        </div>
-        <p class="mt-1 text-[11px] text-slate-400">全社累計消費リクエスト数</p>
-      </div>
+      <KanmonStatCard
+        label="当月リクエスト総利用"
+        :value="globalStats.total_monthly_usage.toLocaleString()"
+        unit="req"
+        description="全社累計消費リクエスト数"
+        accent="indigo"
+      >
+        <template #icon><RefreshCw class="w-4 h-4" /></template>
+      </KanmonStatCard>
 
-      <div class="bg-slate-900/80 p-5 rounded-2xl border border-slate-800 shadow-lg relative overflow-hidden group hover:border-amber-500/30 transition-all">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">ローテーション移行中</span>
-          <div class="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
-            <RotateCw class="w-4 h-4" />
-          </div>
-        </div>
-        <div class="mt-3 flex items-baseline gap-2">
-          <span class="text-2xl sm:text-3xl font-black text-amber-400">{{ globalStats.rotating_keys }}</span>
-          <span class="text-xs text-slate-500 font-medium">Keys</span>
-        </div>
-        <p class="mt-1 text-[11px] text-slate-400">Grace Period 猶予中 (24h)</p>
-      </div>
+      <KanmonStatCard
+        label="ローテーション移行中"
+        :value="globalStats.rotating_keys"
+        unit="Keys"
+        description="Grace Period 猶予中 (24h)"
+        accent="amber"
+      >
+        <template #icon><RotateCw class="w-4 h-4" /></template>
+      </KanmonStatCard>
     </div>
 
     <!-- タブ切り替え -->
