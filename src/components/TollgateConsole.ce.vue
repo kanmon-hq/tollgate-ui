@@ -1,29 +1,28 @@
 <script setup lang="ts">
 import { ref, onMounted, computed, watch } from 'vue'
+import { KeyRound, ShieldCheck, Plus, RefreshCw, RotateCw, Sliders } from '@lucide/vue'
 import {
-  KeyRound,
-  ShieldCheck,
-  Plus,
-  RefreshCw,
-  RotateCw,
-  Sliders,
-  AlertCircle,
-  Settings,
-  Server
-} from '@lucide/vue'
-import { KanmonAlert, KanmonStatCard, KanmonTabs } from '@kanmon-hq/kanmon-ui'
+  KanmonButton,
+  KanmonConsoleShell,
+  KanmonFormModal,
+  formatUnixTimestamp,
+  isUnixExpired,
+  parseTenantsJson,
+  useKanmonAction,
+  useKanmonAlert,
+  useKanmonConnection
+} from '@kanmon-hq/kanmon-ui'
+import type {
+  KanmonConnectionField,
+  KanmonFormFieldSchema,
+  KanmonStatItem,
+  KanmonTagSuggestion
+} from '@kanmon-hq/kanmon-ui'
 import ApiKeysTab from './ApiKeysTab.vue'
 import SystemOverviewTab from './SystemOverviewTab.vue'
-import CreateKeyModal from './CreateKeyModal.vue'
 import RawKeyModal from './RawKeyModal.vue'
-import EditKeyModal from './EditKeyModal.vue'
-import ConnectionSettingsModal from './ConnectionSettingsModal.vue'
 import { TollgateApiClient } from '../api/client'
-import {
-  getDefaultApiBaseUrl,
-  getDefaultAdminToken,
-  getDefaultTenantsJson
-} from '../config'
+import { getDefaultApiBaseUrl, getDefaultAdminToken, getDefaultTenantsJson } from '../config'
 import type {
   TollgateKey,
   CreateKeyInput,
@@ -35,7 +34,6 @@ import type {
   SelfRevokeKeyOutput
 } from '../types'
 
-// Props 定義 (Web Component の attribute / property としてマッピングされる)
 const props = withDefaults(
   defineProps<{
     apiBaseUrl?: string
@@ -54,182 +52,104 @@ const props = withDefaults(
   }
 )
 
-// デフォルト環境変数値
-const defaultEnvBaseUrl = computed(() => getDefaultApiBaseUrl())
-const defaultEnvAdminToken = computed(() => getDefaultAdminToken())
+const alert = useKanmonAlert()
+const action = useKanmonAction(alert)
+const client = new TollgateApiClient({ tenantId: props.tenantId })
 
-// 初期値解決: localStorage > props > 環境変数
-const getInitialBaseUrl = () => {
-  if (typeof window !== 'undefined') {
-    const saved = localStorage.getItem('tollgate_ui_api_base_url')
-    if (saved !== null && saved !== '') return saved
-  }
-  return props.apiBaseUrl || getDefaultApiBaseUrl()
-}
-
-const getInitialAdminToken = () => {
-  if (typeof window !== 'undefined') {
-    const saved = localStorage.getItem('tollgate_ui_admin_token')
-    if (saved !== null && saved !== '') return saved
-  }
-  return props.adminToken || getDefaultAdminToken()
-}
-
-// 接続先 URL & 管理者トークン (UI から動的変更可能)
-const currentApiBaseUrl = ref<string>(getInitialBaseUrl())
-const currentAdminToken = ref<string>(getInitialAdminToken())
-
-const isCustomizedEndpoint = computed(() => {
-  if (typeof window === 'undefined') return false
-  return localStorage.getItem('tollgate_ui_api_base_url') !== null || localStorage.getItem('tollgate_ui_admin_token') !== null
-})
-
-// API クライアント
-const client = new TollgateApiClient({
-  baseUrl: currentApiBaseUrl.value,
-  adminToken: currentAdminToken.value,
-  tenantId: props.tenantId
-})
-
-watch(() => props.apiBaseUrl, (url) => {
-  if (typeof window !== 'undefined' && localStorage.getItem('tollgate_ui_api_base_url') === null) {
-    currentApiBaseUrl.value = url || getDefaultApiBaseUrl()
-    client.setBaseUrl(currentApiBaseUrl.value)
+const connection = useKanmonConnection({
+  storagePrefix: 'tollgate_ui_',
+  fields: {
+    apiBaseUrl: { storageKey: 'api_base_url', prop: () => props.apiBaseUrl, defaultValue: getDefaultApiBaseUrl() },
+    adminToken: { storageKey: 'admin_token', prop: () => props.adminToken, defaultValue: getDefaultAdminToken() }
+  },
+  async onApply(vals) {
+    client.setBaseUrl(vals.apiBaseUrl)
+    client.setAdminToken(vals.adminToken)
+    await refreshAll()
+  },
+  async onTest(vals) {
+    const temp = new TollgateApiClient({
+      baseUrl: vals.apiBaseUrl,
+      adminToken: vals.adminToken,
+      tenantId: props.tenantId
+    })
+    const health = await temp.checkHealth()
+    let message = `接続成功: ${health.service || 'Tollgate'} (${health.status})`
+    if (vals.adminToken) {
+      try {
+        await temp.fetchKeys(props.tenantId || parsedTenants.value[0]?.id)
+        message += ' — 管理者認証 OK'
+      } catch (authErr: unknown) {
+        message += ` — 警告: 管理者認証エラー (${authErr instanceof Error ? authErr.message : String(authErr)})`
+      }
+    }
+    return { ok: true, message, service: health.service }
   }
 })
 
-watch(() => props.adminToken, (tok) => {
-  if (typeof window !== 'undefined' && localStorage.getItem('tollgate_ui_admin_token') === null) {
-    currentAdminToken.value = tok || getDefaultAdminToken()
-    client.setAdminToken(currentAdminToken.value)
-  }
-})
+client.setBaseUrl(connection.values.apiBaseUrl)
+client.setAdminToken(connection.values.adminToken)
 
 watch(() => props.tenantId, (tid) => client.setTenantId(tid))
 
-// 設定モーダル状態
-const showSettingsModal = ref(false)
-const settingsForm = ref({
-  apiBaseUrl: '',
-  adminToken: ''
-})
-const testingConnection = ref(false)
-const testResult = ref<{ ok: boolean; message: string; service?: string } | null>(null)
-
-function openSettingsModal() {
-  settingsForm.value = {
-    apiBaseUrl: currentApiBaseUrl.value,
-    adminToken: currentAdminToken.value
+const connectionFields = computed<KanmonConnectionField[]>(() => [
+  {
+    key: 'apiBaseUrl',
+    label: 'API Base URL',
+    placeholder: getDefaultApiBaseUrl() || '例: http://localhost:8080 (空で同一オリジン)',
+    description: '空文字の場合は同一オリジン / リバースプロキシ経由で接続します。'
+  },
+  {
+    key: 'adminToken',
+    label: '管理者シークレット / トークン',
+    type: 'password',
+    placeholder: 'X-Admin-Secret / Bearer トークン',
+    hint: connection.values.adminToken ? '設定済' : '未設定'
   }
-  testResult.value = null
-  showSettingsModal.value = true
-}
+])
 
-async function runConnectionTest() {
-  testingConnection.value = true
-  testResult.value = null
-  const tempClient = new TollgateApiClient({
-    baseUrl: settingsForm.value.apiBaseUrl,
-    adminToken: settingsForm.value.adminToken,
-    tenantId: props.tenantId
-  })
-  try {
-    const health = await tempClient.checkHealth()
-    let msg = `接続成功: ${health.service || 'Tollgate'} (${health.status})`
-    if (settingsForm.value.adminToken) {
-      try {
-        await tempClient.fetchKeys(props.tenantId || (parsedTenants.value[0]?.id))
-        msg += ' — 管理者認証 OK'
-      } catch (authErr: any) {
-        msg += ` — 警告: 管理者認証エラー (${authErr.message})`
-      }
-    }
-    testResult.value = { ok: true, message: msg, service: health.service }
-  } catch (err: any) {
-    testResult.value = { ok: false, message: `接続失敗: ${err.message}` }
-  } finally {
-    testingConnection.value = false
-  }
-}
+const explicitTenants = computed<TenantOption[]>(() =>
+  parseTenantsJson(props.tenantsJson, getDefaultTenantsJson())
+)
 
-function saveSettings() {
-  currentApiBaseUrl.value = settingsForm.value.apiBaseUrl.trim()
-  currentAdminToken.value = settingsForm.value.adminToken.trim()
-  if (typeof window !== 'undefined') {
-    localStorage.setItem('tollgate_ui_api_base_url', currentApiBaseUrl.value)
-    localStorage.setItem('tollgate_ui_admin_token', currentAdminToken.value)
-  }
-  client.setBaseUrl(currentApiBaseUrl.value)
-  client.setAdminToken(currentAdminToken.value)
-  showSettingsModal.value = false
-  refreshAll()
-}
-
-function resetSettings() {
-  if (typeof window !== 'undefined') {
-    localStorage.removeItem('tollgate_ui_api_base_url')
-    localStorage.removeItem('tollgate_ui_admin_token')
-  }
-  currentApiBaseUrl.value = props.apiBaseUrl || getDefaultApiBaseUrl()
-  currentAdminToken.value = props.adminToken || getDefaultAdminToken()
-  client.setBaseUrl(currentApiBaseUrl.value)
-  client.setAdminToken(currentAdminToken.value)
-  showSettingsModal.value = false
-  refreshAll()
-}
-
-// 明示的設定テナント (Props / グローバル設定)
-const explicitTenants = computed<TenantOption[]>(() => {
-  if (Array.isArray(props.tenantsJson) && props.tenantsJson.length > 0) {
-    return props.tenantsJson
-  }
-  const jsonStr = (typeof props.tenantsJson === 'string' && props.tenantsJson.trim())
-    ? props.tenantsJson
-    : getDefaultTenantsJson()
-
-  if (jsonStr && jsonStr.trim()) {
-    try {
-      const parsed = JSON.parse(jsonStr)
-      if (Array.isArray(parsed)) return parsed
-    } catch {
-      return []
-    }
-  }
-  return []
-})
-
-// 表示用テナントリスト (明示的設定 + キーから自動検出)
-const parsedTenants = computed<TenantOption[]>(() => {
-  const map = new Map<string, string>()
-  for (const t of explicitTenants.value) {
-    map.set(t.id, t.name)
-  }
-  for (const k of keys.value) {
-    if (k.tenant_id && !map.has(k.tenant_id)) {
-      map.set(k.tenant_id, k.tenant_id)
-    }
-  }
-  return Array.from(map.entries()).map(([id, name]) => ({ id, name }))
-})
-
-// 状態管理
 const keys = ref<TollgateKey[]>([])
-const loading = ref(false)
-const errorMessage = ref<string | null>(null)
 const activeTab = ref('keys')
 const tabs = computed(() => [
   { id: 'keys', label: 'API キー管理', icon: KeyRound, badge: keys.value.length },
   { id: 'system', label: 'システム構成 & ルーティング', icon: Sliders }
 ])
 
-// フィルター状態 (空文字または 'all' で全件)
-const selectedTenantFilter = ref<string>('')
-const selectedServiceFilter = ref<string>('')
-
+const selectedTenantFilter = ref('')
+const selectedServiceFilter = ref('')
 const dynamicServices = ref<string[]>([])
 const dynamicTenants = ref<string[]>([])
 
-// モーダル制御
+const parsedTenants = computed<TenantOption[]>(() => {
+  const map = new Map<string, string>()
+  for (const t of explicitTenants.value) map.set(t.id, t.name)
+  for (const k of keys.value) {
+    if (k.tenant_id && !map.has(k.tenant_id)) map.set(k.tenant_id, k.tenant_id)
+  }
+  return Array.from(map.entries()).map(([id, name]) => ({ id, name }))
+})
+
+const availableTenants = computed<TenantOption[]>(() => {
+  const map = new Map<string, string>()
+  for (const t of parsedTenants.value) map.set(t.id, t.name)
+  for (const tid of dynamicTenants.value) {
+    if (!map.has(tid)) map.set(tid, tid)
+  }
+  return Array.from(map.entries()).map(([id, name]) => ({ id, name }))
+})
+
+const availableServices = computed(() => {
+  const set = new Set<string>(dynamicServices.value)
+  for (const k of keys.value) {
+    if (k.service_id) set.add(k.service_id)
+  }
+  return Array.from(set).sort()
+})
+
 const showCreateModal = ref(false)
 const showRawKeyModal = ref(false)
 const showEditModal = ref(false)
@@ -248,25 +168,132 @@ const editKeyForm = ref({
 
 const newlyCreatedRawKey = ref('')
 const newlyCreatedKeyName = ref('')
-const copySuccess = ref(false)
-
 const availableScopes = ref<ScopeItem[]>([])
-const newScopeInput = ref('')
-const editScopeInput = ref('')
 
-const newKeyForm = ref<CreateKeyInput>({
-  name: '',
-  tenant_id: '',
-  service_id: '',
-  scopes: [],
-  rate_limit_rpm: 600,
-  monthly_quota: 100000,
-  expires_in: 2592000, // 30 days
-  allow_self_rotate: false
-})
+function createEmptyKeyForm(): CreateKeyInput {
+  return {
+    name: '',
+    tenant_id: props.tenantId || parsedTenants.value[0]?.id || '',
+    service_id: '',
+    scopes: [],
+    rate_limit_rpm: 600,
+    monthly_quota: 100000,
+    expires_in: 2592000,
+    allow_self_rotate: false
+  }
+}
+
+const newKeyForm = ref<CreateKeyInput>(createEmptyKeyForm())
 const createError = ref<string | null>(null)
 
-// 検証・セルフサービス テスター
+const scopeSuggestions = computed<KanmonTagSuggestion[]>(() =>
+  availableScopes.value.map((item) => ({
+    value: item.scope,
+    meta: item.path ? `${item.method || '*'} ${item.path}` : undefined,
+    description: item.description ? `${item.scope} - ${item.description}` : item.scope
+  }))
+)
+
+const createKeyFields = computed<KanmonFormFieldSchema[]>(() => [
+  { key: 'name', label: 'キー名称', required: true, placeholder: '例: AI Engine Production Key' },
+  {
+    key: 'service_id',
+    label: 'サービス ID',
+    required: true,
+    half: true,
+    placeholder: '例: billing-svc (必須)',
+    datalist: availableServices.value.map((s) => ({ value: s }))
+  },
+  {
+    key: 'tenant_id',
+    label: 'テナント ID',
+    hint: '任意',
+    half: true,
+    placeholder: '未指定時はサービス専用キー',
+    datalist: availableTenants.value.map((t) => ({ value: t.id, label: t.name !== t.id ? `${t.name} (${t.id})` : t.name }))
+  },
+  {
+    key: 'scopes',
+    label: '許可スコープ (Scopes)',
+    type: 'tags',
+    accent: 'cyan',
+    hint: '例: billing:*, billing:admin, billing:read',
+    placeholder: 'カスタムスコープを入力して Enter または追加',
+    emptyText: 'スコープが設定されていません (未指定時は制限なし)',
+    suggestionsLabel: '利用可能スコープ (クリックでトグル追加/解除)',
+    suggestions: scopeSuggestions.value
+  },
+  { key: 'rate_limit_rpm', label: 'レートリミット (RPM)', type: 'number', min: 0, half: true },
+  { key: 'monthly_quota', label: '月間クォータ (0 = 無制限)', type: 'number', min: 0, half: true },
+  {
+    key: 'expires_in',
+    label: '有効期限 (Expires In)',
+    type: 'select',
+    half: true,
+    options: [
+      { value: 0, label: '無期限' },
+      { value: 604800, label: '7日間' },
+      { value: 2592000, label: '30日間' },
+      { value: 7776000, label: '90日間' },
+      { value: 31536000, label: '365日間' }
+    ]
+  },
+  {
+    key: 'allow_self_rotate',
+    label: 'セルフ・ローテーション許可',
+    type: 'checkbox',
+    checkboxCard: true,
+    half: true,
+    checkboxDescription: '現行キー自身での /v1/keys/self/rotate 実行を許可'
+  }
+])
+
+const editKeyFields = computed<KanmonFormFieldSchema[]>(() => [
+  { key: 'name', label: 'キー名称' },
+  {
+    key: 'scopes',
+    label: '許可スコープ (Scopes)',
+    type: 'tags',
+    accent: 'cyan',
+    hint: '例: billing:*, billing:admin, billing:read',
+    placeholder: 'カスタムスコープを入力して Enter または追加',
+    emptyText: 'スコープが設定されていません (制限なし)',
+    suggestionsLabel: '利用可能スコープ (クリックでトグル追加/解除)',
+    suggestions: scopeSuggestions.value
+  },
+  { key: 'rate_limit_rpm', label: 'レートリミット (RPM)', type: 'number', min: 0, half: true },
+  { key: 'monthly_quota', label: '月間クォータ (0 = 無制限)', type: 'number', min: 0, half: true },
+  {
+    key: 'expires_in_mode',
+    label: '有効期限の変更',
+    type: 'select',
+    hint: editingKey.value ? `現在: ${formatUnixTimestamp(editingKey.value.expires_at)}` : undefined,
+    hintTone: editingKey.value && isUnixExpired(editingKey.value.expires_at) ? 'rose' : 'neutral',
+    options: [
+      { value: 'keep', label: '変更しない' },
+      { value: '0', label: '無期限に変更' },
+      { value: '604800', label: '今から 7日間に設定' },
+      { value: '2592000', label: '今から 30日間に設定' },
+      { value: '7776000', label: '今から 90日間に設定' },
+      { value: '31536000', label: '今から 365日間に設定' }
+    ]
+  },
+  {
+    key: 'allow_self_rotate',
+    label: 'セルフ・ローテーション許可 (allow_self_rotate)',
+    type: 'checkbox',
+    checkboxCard: true,
+    checkboxDescription: '有効にすると、このキー自身の Bearer トークンで /v1/keys/self/rotate を実行可能になります'
+  }
+])
+
+const consoleStats = computed<KanmonStatItem[]>(() => [
+  { label: '登録済みキー総数', value: globalStats.value.total_keys, unit: 'Keys', description: 'システム全社確定キー総数', accent: 'cyan', icon: KeyRound },
+  { label: '有効稼働中キー', value: globalStats.value.active_keys, unit: 'Keys', description: 'アクティブ認可トラフィック', accent: 'emerald', icon: ShieldCheck },
+  { label: '当月リクエスト総利用', value: globalStats.value.total_monthly_usage.toLocaleString(), unit: 'req', description: '全社累計消費リクエスト数', accent: 'indigo', icon: RefreshCw },
+  { label: 'ローテーション移行中', value: globalStats.value.rotating_keys, unit: 'Keys', description: 'Grace Period 猶予中 (24h)', accent: 'amber', icon: RotateCw }
+])
+
 const verifyInputKey = ref('')
 const verifyInputScope = ref('ai:*')
 const verifyResult = ref<VerifyKeyResult | null>(null)
@@ -276,33 +303,6 @@ const selfRevokeResult = ref<SelfRevokeKeyOutput | null>(null)
 const selfServiceError = ref<string | null>(null)
 const isSelfActionRunning = ref(false)
 
-// 利用可能なテナント一覧 (Props 設定値 + サーバー全体の確定実績値)
-const availableTenants = computed(() => {
-  const map = new Map<string, string>()
-  for (const t of parsedTenants.value) {
-    map.set(t.id, t.name)
-  }
-  for (const tid of dynamicTenants.value) {
-    if (!map.has(tid)) {
-      map.set(tid, tid)
-    }
-  }
-  return Array.from(map.entries()).map(([id, name]) => ({ id, name }))
-})
-
-// 利用可能なサービス一覧 (サーバー全体の確定実績値)
-const availableServices = computed(() => {
-  const set = new Set<string>(dynamicServices.value)
-  for (const k of keys.value) {
-    if (k.service_id) set.add(k.service_id)
-  }
-  return Array.from(set).sort()
-})
-
-// フィルタ済みキー一覧 (サーバーサイドでインデックス絞り込み済み)
-const filteredKeys = computed(() => keys.value)
-
-// システム全体の確定統計メトリクス (フィルター変更に影響されず常に不変の全社総数)
 const globalStats = ref<KeyStats>({
   total_keys: 0,
   active_keys: 0,
@@ -312,139 +312,48 @@ const globalStats = ref<KeyStats>({
   tenants: []
 })
 
-// 全社確定統計およびマスター一覧の取得 (引数なしで実行)
 async function loadGlobalStats() {
   try {
     const res = await client.fetchStats()
     globalStats.value = res
-
-    if (res.services && res.services.length > 0) {
-      dynamicServices.value = res.services
-    }
-    if (res.tenants && res.tenants.length > 0) {
-      dynamicTenants.value = res.tenants
-    }
-  } catch (err: any) {
+    if (res.services?.length) dynamicServices.value = res.services
+    if (res.tenants?.length) dynamicTenants.value = res.tenants
+  } catch (err) {
     console.warn('Failed to load global stats:', err)
   }
 }
 
-// 利用可能スコープ一覧の取得
 async function loadAvailableScopes() {
   try {
-    const res = await client.fetchAvailableScopes()
-    availableScopes.value = res || []
-  } catch (err: any) {
+    availableScopes.value = (await client.fetchAvailableScopes()) || []
+  } catch (err) {
     console.warn('Failed to load available scopes:', err)
   }
 }
 
-// 新規キーのスコープ操作
-function addScopeToNewKey(scope: string) {
-  const s = scope.trim()
-  if (s && !newKeyForm.value.scopes.includes(s)) {
-    newKeyForm.value.scopes.push(s)
-  }
-}
-
-function removeScopeFromNewKey(scope: string) {
-  newKeyForm.value.scopes = newKeyForm.value.scopes.filter((s) => s !== scope)
-}
-
-function toggleScopeInNewKey(scope: string) {
-  if (newKeyForm.value.scopes.includes(scope)) {
-    removeScopeFromNewKey(scope)
-  } else {
-    addScopeToNewKey(scope)
-  }
-}
-
-function handleAddNewScope() {
-  if (newScopeInput.value.trim()) {
-    addScopeToNewKey(newScopeInput.value.trim())
-    newScopeInput.value = ''
-  }
-}
-
-// 編集キーのスコープ操作
-function addScopeToEditKey(scope: string) {
-  const s = scope.trim()
-  if (s && !editKeyForm.value.scopes.includes(s)) {
-    editKeyForm.value.scopes.push(s)
-  }
-}
-
-function removeScopeFromEditKey(scope: string) {
-  editKeyForm.value.scopes = editKeyForm.value.scopes.filter((s) => s !== scope)
-}
-
-function toggleScopeInEditKey(scope: string) {
-  if (editKeyForm.value.scopes.includes(scope)) {
-    removeScopeFromEditKey(scope)
-  } else {
-    addScopeToEditKey(scope)
-  }
-}
-
-function handleAddEditScope() {
-  if (editScopeInput.value.trim()) {
-    addScopeToEditKey(editScopeInput.value.trim())
-    editScopeInput.value = ''
-  }
-}
-
-watch([selectedTenantFilter, selectedServiceFilter], () => {
-  refreshKeys()
-})
-
-const isCreateKeyValid = computed(() => {
-  const hasName = !!newKeyForm.value.name.trim()
-  const hasService = !!newKeyForm.value.service_id?.trim()
-  return hasName && hasService
-})
-
-function getTenantName(tenantId?: string): string {
-  if (!tenantId) return 'サービス専用 (テナントなし)'
-  const found = availableTenants.value.find((t) => t.id === tenantId)
-  return found ? found.name : tenantId
-}
-
-// ページネーション状態
 const pageSize = ref(50)
 const currentCursor = ref<string | undefined>(undefined)
 const nextCursor = ref<string | undefined>(undefined)
-const cursorHistory = ref<string[]>([]) // ページ戻り履歴スタック
+const cursorHistory = ref<string[]>([])
 
-// データ読み込み (サーバーサイド フィルタ & カーソルページネーション)
 async function loadAllKeys(cursor?: string) {
-  loading.value = true
-  errorMessage.value = null
-  try {
-    const tenantVal = selectedTenantFilter.value.trim()
-    const targetTenant =
-      tenantVal && tenantVal !== 'all'
-        ? tenantVal
-        : (props.tenantId || undefined)
-
-    const serviceVal = selectedServiceFilter.value.trim()
-    const targetService =
-      serviceVal && serviceVal !== 'all' ? serviceVal : undefined
-
-    const res = await client.fetchKeys({
-      tenantId: targetTenant,
-      serviceId: targetService,
-      limit: pageSize.value,
-      cursor
-    })
-    keys.value = res.keys
-    nextCursor.value = res.nextCursor
-    currentCursor.value = cursor
-  } catch (err: any) {
-    console.error('Failed to load Tollgate keys:', err)
-    errorMessage.value = err.message || 'APIキー一覧の取得に失敗しました'
-  } finally {
-    loading.value = false
-  }
+  alert.clear()
+  await action.run(
+    async () => {
+      const tenantVal = selectedTenantFilter.value.trim()
+      const serviceVal = selectedServiceFilter.value.trim()
+      const res = await client.fetchKeys({
+        tenantId: tenantVal && tenantVal !== 'all' ? tenantVal : (props.tenantId || undefined),
+        serviceId: serviceVal && serviceVal !== 'all' ? serviceVal : undefined,
+        limit: pageSize.value,
+        cursor
+      })
+      keys.value = res.keys
+      nextCursor.value = res.nextCursor
+      currentCursor.value = cursor
+    },
+    { errorPrefix: 'APIキー一覧の取得に失敗しました', retryable: true }
+  )
 }
 
 function handleNextPage() {
@@ -455,15 +364,9 @@ function handleNextPage() {
 
 function handlePrevPage() {
   if (cursorHistory.value.length === 0) return
-  const prev = cursorHistory.value.pop()
-  loadAllKeys(prev || undefined)
+  loadAllKeys(cursorHistory.value.pop() || undefined)
 }
 
-function handlePageSizeChange() {
-  refreshKeys()
-}
-
-// キー一覧の再読み込み (カーソルリセット)
 function refreshKeys() {
   cursorHistory.value = []
   currentCursor.value = undefined
@@ -471,7 +374,6 @@ function refreshKeys() {
   loadAllKeys()
 }
 
-// 全体更新 (統計 + キー一覧 + スコープ)
 async function refreshAll() {
   cursorHistory.value = []
   currentCursor.value = undefined
@@ -479,28 +381,22 @@ async function refreshAll() {
   await Promise.all([loadGlobalStats(), loadAllKeys(), loadAvailableScopes()])
 }
 
+watch([selectedTenantFilter, selectedServiceFilter], refreshKeys)
+
 onMounted(() => {
-  if (props.tenantId) {
-    newKeyForm.value.tenant_id = props.tenantId
-  }
-  loadGlobalStats()
-  loadAllKeys()
-  loadAvailableScopes()
+  if (props.tenantId) newKeyForm.value.tenant_id = props.tenantId
+  refreshAll()
 })
 
-// キー発行
 function openCreateModal() {
   createError.value = null
-  newScopeInput.value = ''
-  if (props.tenantId) {
-    newKeyForm.value.tenant_id = props.tenantId
-  }
+  if (props.tenantId) newKeyForm.value.tenant_id = props.tenantId
   showCreateModal.value = true
 }
 
 async function submitCreateKey() {
   createError.value = null
-  if (!isCreateKeyValid.value) {
+  if (!newKeyForm.value.name.trim() || !newKeyForm.value.service_id?.trim()) {
     createError.value = 'キー名称とサービス識別子 (service_id) を入力してください。'
     return
   }
@@ -510,32 +406,16 @@ async function submitCreateKey() {
     newlyCreatedKeyName.value = res.key?.name || res.name || newKeyForm.value.name
     showCreateModal.value = false
     showRawKeyModal.value = true
-
-    if (res.key) {
-      keys.value.unshift(res.key)
-    } else {
-      await loadAllKeys()
-    }
+    if (res.key) keys.value.unshift(res.key)
+    else await loadAllKeys()
     loadGlobalStats()
     loadAvailableScopes()
-
-    newKeyForm.value = {
-      name: '',
-      tenant_id: parsedTenants.value[0]?.id || '',
-      service_id: '',
-      scopes: [],
-      rate_limit_rpm: 600,
-      monthly_quota: 100000,
-      expires_in: 2592000,
-      allow_self_rotate: false
-    }
-  } catch (err: any) {
-    console.error('Create key failed:', err)
-    createError.value = err.message || 'APIキーの発行に失敗しました。'
+    newKeyForm.value = createEmptyKeyForm()
+  } catch (err: unknown) {
+    createError.value = err instanceof Error ? err.message : 'APIキーの発行に失敗しました。'
   }
 }
 
-// 編集
 function openEditModal(key: TollgateKey) {
   editingKey.value = key
   editKeyForm.value = {
@@ -543,328 +423,231 @@ function openEditModal(key: TollgateKey) {
     scopes: [...(key.scopes || [])],
     rate_limit_rpm: key.rate_limit_rpm || 600,
     monthly_quota: key.monthly_quota || 0,
-    allow_self_rotate: !!key.allow_self_rotate,
+    allow_self_rotate: Boolean(key.allow_self_rotate),
     expires_in_mode: 'keep'
   }
-  editScopeInput.value = ''
   showEditModal.value = true
 }
 
 async function submitUpdateKey() {
   if (!editingKey.value) return
-  try {
-    const payload: UpdateKeyInput = {
-      name: editKeyForm.value.name.trim(),
-      scopes: editKeyForm.value.scopes,
-      rate_limit_rpm: Number(editKeyForm.value.rate_limit_rpm),
-      monthly_quota: Number(editKeyForm.value.monthly_quota),
-      allow_self_rotate: editKeyForm.value.allow_self_rotate
-    }
-    if (editKeyForm.value.expires_in_mode !== 'keep') {
-      payload.expires_in = Number(editKeyForm.value.expires_in_mode)
-    }
-
-    const updated = await client.updateKey(
-      editingKey.value.key_id,
-      payload,
-      editingKey.value.tenant_id
-    )
-    const idx = keys.value.findIndex((k) => k.key_id === editingKey.value?.key_id)
-    if (idx !== -1 && updated) {
-      keys.value[idx] = updated
-    }
-    showEditModal.value = false
-    editingKey.value = null
-    loadGlobalStats()
-    loadAvailableScopes()
-  } catch (err: any) {
-    alert(err.message || 'APIキーの更新に失敗しました')
+  const target = editingKey.value
+  const payload: UpdateKeyInput = {
+    name: editKeyForm.value.name.trim(),
+    scopes: editKeyForm.value.scopes,
+    rate_limit_rpm: Number(editKeyForm.value.rate_limit_rpm),
+    monthly_quota: Number(editKeyForm.value.monthly_quota),
+    allow_self_rotate: editKeyForm.value.allow_self_rotate,
+    ...(editKeyForm.value.expires_in_mode !== 'keep'
+      ? { expires_in: Number(editKeyForm.value.expires_in_mode) }
+      : {})
   }
+  await action.run(() => client.updateKey(target.key_id, payload, target.tenant_id), {
+    successMessage: `API キー「${payload.name}」を更新しました。`,
+    errorPrefix: 'APIキーの更新に失敗しました',
+    onSuccess(updated) {
+      const idx = keys.value.findIndex((k) => k.key_id === target.key_id)
+      if (idx !== -1 && updated) keys.value[idx] = updated
+      showEditModal.value = false
+      editingKey.value = null
+      loadGlobalStats()
+      loadAvailableScopes()
+    }
+  })
 }
 
-// 操作
 async function handleSuspend(key: TollgateKey) {
-  if (!confirm(`APIキー「${key.name}」を一時停止しますか？`)) return
-  try {
-    await client.suspendKey(key.key_id, key.tenant_id)
-    key.status = 'suspended'
-    key.is_active = false
-    loadGlobalStats()
-  } catch (err: any) {
-    alert(err.message || '一時停止に失敗しました')
-  }
+  await action.run(() => client.suspendKey(key.key_id, key.tenant_id), {
+    confirmMessage: `APIキー「${key.name}」を一時停止しますか？`,
+    successMessage: `APIキー「${key.name}」を一時停止しました。`,
+    errorPrefix: '一時停止に失敗しました',
+    onSuccess() {
+      key.status = 'suspended'
+      key.is_active = false
+      loadGlobalStats()
+    }
+  })
 }
 
 async function handleResume(key: TollgateKey) {
-  try {
-    await client.resumeKey(key.key_id, key.tenant_id)
-    key.status = 'active'
-    key.is_active = true
-    loadGlobalStats()
-  } catch (err: any) {
-    alert(err.message || '再開に失敗しました')
-  }
+  await action.run(() => client.resumeKey(key.key_id, key.tenant_id), {
+    successMessage: `APIキー「${key.name}」を再開しました。`,
+    errorPrefix: '再開に失敗しました',
+    onSuccess() {
+      key.status = 'active'
+      key.is_active = true
+      loadGlobalStats()
+    }
+  })
 }
 
 async function handleRotate(key: TollgateKey) {
-  if (
-    !confirm(
-      `APIキー「${key.name}」をローテーションしますか？\n（旧キーは24時間の猶予期間後に無効化されます）`
-    )
-  )
-    return
-  try {
-    const res = await client.rotateKey(key.key_id, 24, key.tenant_id)
-    newlyCreatedRawKey.value = res.new_raw_key
-    newlyCreatedKeyName.value = `${key.name} (新ローテーションキー)`
-    showRawKeyModal.value = true
-    await refreshAll()
-  } catch (err: any) {
-    alert(err.message || 'ローテーションに失敗しました')
-  }
+  await action.run(() => client.rotateKey(key.key_id, 24, key.tenant_id), {
+    confirmMessage: `APIキー「${key.name}」をローテーションしますか？\n（旧キーは24時間の猶予期間後に無効化されます）`,
+    errorPrefix: 'ローテーションに失敗しました',
+    async onSuccess(res) {
+      newlyCreatedRawKey.value = res.new_raw_key
+      newlyCreatedKeyName.value = `${key.name} (新ローテーションキー)`
+      showRawKeyModal.value = true
+      await refreshAll()
+    }
+  })
 }
 
 async function handleDelete(key: TollgateKey) {
-  if (!confirm(`APIキー「${key.name}」を完全に削除しますか？\nこの操作は取り消せません。`)) return
-  try {
-    await client.deleteKey(key.key_id, key.tenant_id)
-    await refreshAll()
-  } catch (err: any) {
-    alert(err.message || '削除に失敗しました')
-  }
+  await action.run(() => client.deleteKey(key.key_id, key.tenant_id), {
+    confirmMessage: `APIキー「${key.name}」を完全に削除しますか？\nこの操作は取り消せません。`,
+    successMessage: `APIキー「${key.name}」を削除しました。`,
+    errorPrefix: '削除に失敗しました',
+    onSuccess: () => refreshAll()
+  })
 }
 
-// 単体検証
 async function runVerify() {
   if (!verifyInputKey.value.trim()) return
   isVerifying.value = true
   verifyResult.value = null
   try {
-    verifyResult.value = await client.verifyKey(
-      verifyInputKey.value.trim(),
-      verifyInputScope.value
-    )
-  } catch (err: any) {
-    verifyResult.value = { valid: false, reason: err.message }
+    verifyResult.value = await client.verifyKey(verifyInputKey.value.trim(), verifyInputScope.value)
+  } catch (err: unknown) {
+    verifyResult.value = { valid: false, reason: err instanceof Error ? err.message : String(err) }
   } finally {
     isVerifying.value = false
   }
 }
 
-async function runSelfLookup() {
+async function runSelfAction(fn: (raw: string) => Promise<void>, confirmMsg?: string) {
   const raw = verifyInputKey.value.trim()
   if (!raw) return
+  if (confirmMsg && !confirm(confirmMsg)) return
   isSelfActionRunning.value = true
   selfKeyInfo.value = null
   selfRevokeResult.value = null
   selfServiceError.value = null
   try {
-    selfKeyInfo.value = await client.getSelfKey(raw)
-  } catch (err: any) {
-    selfServiceError.value = err.message || '自己キー情報の取得に失敗しました'
+    await fn(raw)
+  } catch (err: unknown) {
+    selfServiceError.value = err instanceof Error ? err.message : String(err)
   } finally {
     isSelfActionRunning.value = false
   }
 }
 
-async function runSelfRotate() {
-  const raw = verifyInputKey.value.trim()
-  if (!raw) return
-  if (!confirm('入力された API キー自身でセルフ・ローテーションを実行しますか？\n（allow_self_rotate が有効な active キーのみ実行できます）')) return
-  isSelfActionRunning.value = true
-  selfKeyInfo.value = null
-  selfRevokeResult.value = null
-  selfServiceError.value = null
-  try {
-    const res = await client.selfRotateKey(raw, 24)
-    newlyCreatedRawKey.value = res.new_raw_key
-    newlyCreatedKeyName.value = `Self-Rotated Key (${res.key_prefix}...)`
-    showRawKeyModal.value = true
-    await refreshAll()
-  } catch (err: any) {
-    selfServiceError.value = err.message || 'セルフ・ローテーションに失敗しました'
-  } finally {
-    isSelfActionRunning.value = false
-  }
-}
+const runSelfLookup = () => runSelfAction(async (raw) => {
+  selfKeyInfo.value = await client.getSelfKey(raw)
+})
 
-async function runSelfRevoke() {
-  const raw = verifyInputKey.value.trim()
-  if (!raw) return
-  if (!confirm('入力されたローテーション中の旧 API キー（rotating）を即時失効（revoked）させますか？\nこの操作は取り消せません。')) return
-  isSelfActionRunning.value = true
-  selfKeyInfo.value = null
-  selfRevokeResult.value = null
-  selfServiceError.value = null
-  try {
-    selfRevokeResult.value = await client.selfRevokeKey(raw)
-    await refreshAll()
-  } catch (err: any) {
-    selfServiceError.value = err.message || '自己失効に失敗しました'
-  } finally {
-    isSelfActionRunning.value = false
-  }
-}
+const runSelfRotate = () => runSelfAction(async (raw) => {
+  const res = await client.selfRotateKey(raw, 24)
+  newlyCreatedRawKey.value = res.new_raw_key
+  newlyCreatedKeyName.value = `Self-Rotated Key (${res.key_prefix}...)`
+  showRawKeyModal.value = true
+  await refreshAll()
+}, '入力された API キー自身でセルフ・ローテーションを実行しますか？\n（allow_self_rotate が有効な active キーのみ実行できます）')
 
-function formatExpiresAt(expiresAt?: number): string {
-  if (!expiresAt) return '無期限'
-  return new Date(expiresAt * 1000).toLocaleString('ja-JP')
-}
-
-function formatIsoDate(iso?: string): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleString('ja-JP')
-}
-
-function isKeyExpired(expiresAt?: number): boolean {
-  if (!expiresAt) return false
-  return expiresAt * 1000 < Date.now()
-}
-
-function copyRawKey() {
-  navigator.clipboard.writeText(newlyCreatedRawKey.value)
-  copySuccess.value = true
-  setTimeout(() => {
-    copySuccess.value = false
-  }, 2000)
-}
+const runSelfRevoke = () => runSelfAction(async (raw) => {
+  selfRevokeResult.value = await client.selfRevokeKey(raw)
+  await refreshAll()
+}, '入力されたローテーション中の旧 API キー（rotating）を即時失効（revoked）させますか？\nこの操作は取り消せません。')
 </script>
 
 <template>
-  <div class="tollgate-root min-h-[600px] w-full bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8 font-sans antialiased space-y-8 rounded-2xl border border-slate-800/80 shadow-2xl">
-    
-    <!-- ページヘッダー -->
-    <div v-if="!embedded" class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-800">
-      <div class="flex items-center gap-3">
-        <div class="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 shadow-inner">
-          <KeyRound class="w-6 h-6" />
-        </div>
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-xl sm:text-2xl font-black tracking-tight text-white">{{ title }}</h1>
-            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-950 text-cyan-400 border border-cyan-800/60">
-              Active Gateway
-            </span>
-          </div>
-          <p class="text-xs sm:text-sm text-slate-400 mt-1">
-            マルチテナント API キー発行・クォータ上限・レートリミット (RPM)・Graceful ローテーション統制
-          </p>
-        </div>
-      </div>
+  <KanmonConsoleShell
+    v-model:active-tab="activeTab"
+    :title="title"
+    subtitle="マルチテナント API キー発行・クォータ上限・レートリミット (RPM)・Graceful ローテーション統制"
+    badge="Active Gateway"
+    accent="cyan"
+    :embedded="embedded"
+    :loading="action.isLoading.value"
+    :tabs="tabs"
+    :stats="consoleStats"
+    :alert="alert.alert.value"
+    :connection="connection"
+    :connection-fields="connectionFields"
+    connection-title="Tollgate 接続先設定"
+    connection-subtitle="API Base URL と管理者トークンを設定します"
+    @refresh="refreshAll"
+    @dismiss-alert="alert.clear"
+    @retry-alert="refreshAll"
+    @connection-saved="alert.success('接続先設定を更新しました。')"
+    @connection-reset="alert.success('接続先設定を初期値に戻しました。')"
+  >
+    <template #icon><KeyRound class="w-6 h-6" /></template>
 
-      <div class="flex flex-wrap items-center gap-3">
-        <!-- エンドポイント状態バッジ (クリックで設定モーダルを開く) -->
-        <button
-          @click="openSettingsModal"
-          class="group flex items-center gap-2 px-3 py-2 bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white rounded-xl border border-slate-700/80 text-xs font-medium transition-all cursor-pointer shadow-sm"
-          title="接続エンドポイント設定を開く"
-        >
-          <Server class="w-3.5 h-3.5 text-cyan-400 group-hover:scale-110 transition-transform" />
-          <span class="text-slate-400 font-mono text-[11px]">
-            {{ currentApiBaseUrl || '(同一ホスト/プロキシ)' }}
-          </span>
-          <span
-            v-if="isCustomizedEndpoint"
-            class="px-1.5 py-0.5 text-[9px] font-bold rounded bg-amber-500/20 text-amber-300 border border-amber-500/30"
-          >
-            カスタム
-          </span>
-          <Settings class="w-3.5 h-3.5 text-slate-400 group-hover:text-cyan-400 transition-colors ml-0.5" />
-        </button>
+    <template #header-actions>
+      <KanmonButton variant="primary" @click="openCreateModal">
+        <Plus class="w-4 h-4" />
+        <span>新規 API キー発行</span>
+      </KanmonButton>
+    </template>
 
-        <button
-          @click="openCreateModal"
-          class="px-4 py-2.5 bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shadow-lg shadow-cyan-600/30 transition-all active:scale-95 cursor-pointer"
-        >
-          <Plus class="w-4 h-4" />
-          <span>新規 API キー発行</span>
-        </button>
+    <ApiKeysTab
+      v-if="activeTab === 'keys'"
+      v-model:selected-tenant-filter="selectedTenantFilter"
+      v-model:selected-service-filter="selectedServiceFilter"
+      v-model:page-size="pageSize"
+      v-model:verify-input-key="verifyInputKey"
+      v-model:verify-input-scope="verifyInputScope"
+      :filtered-keys="keys"
+      :loading="action.isLoading.value"
+      :available-services="availableServices"
+      :available-tenants="availableTenants"
+      :cursor-history="cursorHistory"
+      :next-cursor="nextCursor"
+      :verify-result="verifyResult"
+      :is-verifying="isVerifying"
+      :self-key-info="selfKeyInfo"
+      :self-revoke-result="selfRevokeResult"
+      :self-service-error="selfServiceError"
+      :is-self-action-running="isSelfActionRunning"
+      @refresh-all="refreshAll"
+      @next-page="handleNextPage"
+      @prev-page="handlePrevPage"
+      @page-size-change="refreshKeys"
+      @edit="openEditModal"
+      @suspend="handleSuspend"
+      @resume="handleResume"
+      @rotate="handleRotate"
+      @delete="handleDelete"
+      @verify="runVerify"
+      @self-lookup="runSelfLookup"
+      @self-rotate="runSelfRotate"
+      @self-revoke="runSelfRevoke"
+    />
 
-        <button
-          @click="refreshAll"
-          :disabled="loading"
-          class="p-2.5 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl border border-slate-700 transition-colors cursor-pointer"
-          title="最新の全社統計とキー一覧を再取得"
-        >
-          <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': loading }" />
-        </button>
-      </div>
-    </div>
-
-    <!-- エラーメッセージ通知 -->
-    <KanmonAlert v-if="errorMessage" variant="error">
-      <template #icon><AlertCircle class="w-5 h-5 text-rose-400" /></template>
-      {{ errorMessage }}
-      <template #action>
-        <button @click="refreshAll" class="underline font-bold hover:text-rose-100">再試行</button>
-      </template>
-    </KanmonAlert>
-
-    <!-- 4大メトリクスカード (システム全体の確定総数を常に表示) -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <KanmonStatCard
-        label="登録済みキー総数"
-        :value="globalStats.total_keys"
-        unit="Keys"
-        description="システム全社確定キー総数"
-        accent="cyan"
-      >
-        <template #icon><KeyRound class="w-4 h-4" /></template>
-      </KanmonStatCard>
-
-      <KanmonStatCard
-        label="有効稼働中キー"
-        :value="globalStats.active_keys"
-        unit="Keys"
-        description="アクティブ認可トラフィック"
-        accent="emerald"
-      >
-        <template #icon><ShieldCheck class="w-4 h-4" /></template>
-      </KanmonStatCard>
-
-      <KanmonStatCard
-        label="当月リクエスト総利用"
-        :value="globalStats.total_monthly_usage.toLocaleString()"
-        unit="req"
-        description="全社累計消費リクエスト数"
-        accent="indigo"
-      >
-        <template #icon><RefreshCw class="w-4 h-4" /></template>
-      </KanmonStatCard>
-
-      <KanmonStatCard
-        label="ローテーション移行中"
-        :value="globalStats.rotating_keys"
-        unit="Keys"
-        description="Grace Period 猶予中 (24h)"
-        accent="amber"
-      >
-        <template #icon><RotateCw class="w-4 h-4" /></template>
-      </KanmonStatCard>
-    </div>
-
-    <!-- タブ切り替え -->
-    <KanmonTabs v-model="activeTab" :tabs="tabs" accent="cyan" />
-
-
-    <ApiKeysTab v-if="activeTab === 'keys'" :filtered-keys="filteredKeys" :loading="loading"
-      v-model:selected-tenant-filter="selectedTenantFilter" v-model:selected-service-filter="selectedServiceFilter"
-      :available-services="availableServices" :available-tenants="availableTenants" :cursor-history="cursorHistory" :next-cursor="nextCursor"
-      v-model:page-size="pageSize" v-model:verify-input-key="verifyInputKey" v-model:verify-input-scope="verifyInputScope"
-      :verify-result="verifyResult" :is-verifying="isVerifying" :self-key-info="selfKeyInfo" :self-revoke-result="selfRevokeResult"
-      :self-service-error="selfServiceError" :is-self-action-running="isSelfActionRunning" @refresh-all="refreshAll"
-      @next-page="handleNextPage" @prev-page="handlePrevPage" @page-size-change="handlePageSizeChange" @edit="openEditModal"
-      @suspend="handleSuspend" @resume="handleResume" @rotate="handleRotate" @delete="handleDelete" @verify="runVerify"
-      @self-lookup="runSelfLookup" @self-rotate="runSelfRotate" @self-revoke="runSelfRevoke" />
     <SystemOverviewTab v-if="activeTab === 'system'" :available-scopes="availableScopes" />
-    <CreateKeyModal :open="showCreateModal" v-model:form="newKeyForm" v-model:scope-input="newScopeInput" :available-services="availableServices"
-      :available-tenants="availableTenants" :available-scopes="availableScopes" :create-error="createError" @close="showCreateModal = false" @submit="submitCreateKey" />
-    <RawKeyModal :open="showRawKeyModal" :raw-key="newlyCreatedRawKey" :key-name="newlyCreatedKeyName" :copy-success="copySuccess" @copy="copyRawKey" @close="showRawKeyModal = false" />
-    <EditKeyModal :open="showEditModal" :editing-key="editingKey" v-model:form="editKeyForm" v-model:scope-input="editScopeInput" :available-scopes="availableScopes" @close="showEditModal = false" @submit="submitUpdateKey" />
-    <ConnectionSettingsModal :open="showSettingsModal" v-model:settings-form="settingsForm" :testing-connection="testingConnection" :test-result="testResult" :is-customized-endpoint="isCustomizedEndpoint" :default-env-base-url="defaultEnvBaseUrl" :default-env-admin-token="defaultEnvAdminToken" @close="showSettingsModal = false" @test="runConnectionTest" @reset="resetSettings" @save="saveSettings" />
-  </div>
+
+    <KanmonFormModal
+      v-model:values="newKeyForm"
+      :open="showCreateModal"
+      title="新規 API キー発行"
+      :fields="createKeyFields"
+      :error="createError"
+      submit-label="発行する"
+      @close="showCreateModal = false"
+      @submit="submitCreateKey"
+    >
+      <template #icon><KeyRound class="w-4 h-4 text-cyan-400" /></template>
+    </KanmonFormModal>
+
+    <RawKeyModal
+      :open="showRawKeyModal"
+      :raw-key="newlyCreatedRawKey"
+      :key-name="newlyCreatedKeyName"
+      @close="showRawKeyModal = false"
+    />
+
+    <KanmonFormModal
+      v-model:values="editKeyForm"
+      :open="showEditModal && !!editingKey"
+      title="API キー設定の更新"
+      :fields="editKeyFields"
+      submit-label="更新を保存"
+      @close="showEditModal = false"
+      @submit="submitUpdateKey"
+    />
+  </KanmonConsoleShell>
 </template>
 
 <style>

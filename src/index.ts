@@ -1,4 +1,4 @@
-import { defineCustomElement } from 'vue'
+import { createKanmonElement } from '@kanmon-hq/kanmon-ui'
 import TollgateConsoleSFC from './components/TollgateConsole.ce.vue'
 import { TollgateApiClient } from './api/client'
 import type {
@@ -15,26 +15,14 @@ import type {
   PathRule
 } from './types'
 
-// Custom Element の定義
-export const TollgateConsoleElement = defineCustomElement(TollgateConsoleSFC)
+const { Element: TollgateConsoleElement, register: registerTollgateUI } = createKanmonElement(TollgateConsoleSFC, {
+  defaultTagName: 'tollgate-console',
+  styleAttr: 'data-tollgate-ui-properties'
+})
 
-/**
- * Web Components を登録する関数
- * @param tagName カスタムタグ名 (デフォルト: 'tollgate-console')
- */
-export function registerTollgateUI(tagName = 'tollgate-console') {
-  if (typeof window !== 'undefined' && !customElements.get(tagName)) {
-    customElements.define(tagName, TollgateConsoleElement)
-  }
-}
-
-// 自動登録 (スクリプトタグでの読み込み時など)
-if (typeof window !== 'undefined') {
-  registerTollgateUI()
-}
-
-// エクスポート一覧
 export {
+  TollgateConsoleElement,
+  registerTollgateUI,
   TollgateConsoleSFC,
   TollgateApiClient
 }

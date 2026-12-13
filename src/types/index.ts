@@ -1,3 +1,5 @@
+import type { KanmonTenantOption } from '@kanmon-hq/kanmon-ui'
+
 export type KeyStatus = 'active' | 'suspended' | 'rotating' | 'revoked'
 
 export interface RotationMeta {
@@ -84,10 +86,7 @@ export interface VerifyKeyResult {
   reason?: string
 }
 
-export interface TenantOption {
-  id: string
-  name: string
-}
+export type TenantOption = KanmonTenantOption
 
 export interface TollgateConfig {
   apiBaseUrl?: string
