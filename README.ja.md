@@ -1,70 +1,61 @@
-# @kanmon-hq/tollgate-ui
+# @kanmon-hq/tollgate-ui — Tollgate 向け組み込み Web Components 管理コンソール
 
 [English](README.md) | **日本語**
 
-Tollgate API Gateway & Key Broker 向けの組み込み型 Web Components UI ライブラリ。  
-Vue 3、React、Next.js、Vanilla HTML などあらゆるフロントエンド環境に単一のカスタム要素として簡単に組み込み可能です。
+[![npm version](https://img.shields.io/npm/v/@kanmon-hq/tollgate-ui.svg)](https://www.npmjs.com/package/@kanmon-hq/tollgate-ui)
+[![CI](https://github.com/kanmon-hq/tollgate-ui/actions/workflows/ci.yml/badge.svg)](https://github.com/kanmon-hq/tollgate-ui/actions/workflows/ci.yml)
+[![License: MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue.svg)](LICENSE)
+[![Web Components](https://img.shields.io/badge/Web%20Components-Shadow%20DOM-06B6D4.svg)](https://developer.mozilla.org/en-US/docs/Web/API/Web_components)
+[![TypeScript](https://img.shields.io/badge/TypeScript-ESM%20%2B%20UMD-3178C6.svg)](package.json)
 
-## 特徴
+**`@kanmon-hq/tollgate-ui`** は、**[Tollgate](https://github.com/kanmon-hq/tollgate)**（API キー管理 ＆ レート制限ゲートウェイ）向けの **フレームワーク非依存・組み込み型 Web Components 管理コンソール**（`<tollgate-console>`）および TypeScript API クライアントです。  
+**Kong Manager** や **APISIX Dashboard**、自前構築の API キー管理画面に代わる軽量セルフホスト UI として、Shadow DOM による完全なスタイル隔離により **React / Next.js / Vue 3 / Angular / Vanilla HTML** のいずれにも単一タグで組み込めます。  
+API キー発行、ワイルドカードスコープ候補選択、RPM・月間クォータ設定、24 時間猶予付き無停止ローテーション、検証・セルフサービステスターまでを ESM / UMD 単一パッケージで提供します。
 
-- ⚡ **Web Components (Custom Elements)**: フレームワークに依存せず `<tollgate-console>` タグで利用可能
-- 🛡️ **Shadow DOM スコープ保護**: ホストアプリケーションの CSS と干渉しない完全隔離スタイリング
-- 🎨 **リッチな管理 UI**: API キーの発行・クォータ管理・レートリミット制御・Graceful ローテーション・キー単体認可検証テスターを内蔵
-- 🏢 **マルチテナント完全対応**: テナント切り替え、スコープ管理、サービスキー分離に対応
+---
 
-## インストール
+## クイックスタート（2 分以内に組み込み）
 
-### npm からインストール (推奨)
+### 1. インストール
 
 ```bash
+# npm からインストール（推奨）
 npm install @kanmon-hq/tollgate-ui
-# または
-pnpm add @kanmon-hq/tollgate-ui
-# または
-yarn add @kanmon-hq/tollgate-ui
+# または: pnpm add @kanmon-hq/tollgate-ui / yarn add @kanmon-hq/tollgate-ui
 ```
 
-### GitHub Packages からインストール
-
-プロジェクト直下の `.npmrc` に以下を設定してインストールします：
-
-```ini
-@kanmon-hq:registry=https://npm.pkg.github.com
-```
+**GitHub Packages** からインストールする場合は `.npmrc` に `@kanmon-hq:registry=https://npm.pkg.github.com` を追加します：
 
 ```bash
 npm install @kanmon-hq/tollgate-ui
 ```
 
-## 使い方
+### 2. `<tollgate-console>` を任意のアプリへ組み込む
 
-### 1. Vanilla HTML / CDN
+#### Vanilla HTML / CDN
 
 ```html
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="UTF-8" />
   <script type="module" src="https://unpkg.com/@kanmon-hq/tollgate-ui/dist/tollgate-ui.js"></script>
 </head>
 <body class="bg-slate-950 p-8">
   <tollgate-console
-    api-base-url="http://localhost:8000"
+    api-base-url="http://localhost:8080"
     admin-token="your-admin-secret"
-    tenants-json='[{"id":"tenant-corp-a","name":"Corp A"},{"id":"tenant-corp-b","name":"Corp B"}]'
+    tenants-json='[{"id":"tenant-corp-a","name":"企業 A"},{"id":"tenant-corp-b","name":"企業 B"}]'
   ></tollgate-console>
 </body>
 </html>
 ```
 
-### 2. Vue 3 での利用
+#### Vue 3
 
 ```vue
 <script setup lang="ts">
 import '@kanmon-hq/tollgate-ui'
-// または
-// import { registerTollgateUI } from '@kanmon-hq/tollgate-ui'
-// registerTollgateUI()
 
 const tenants = [
   { id: 'tenant-corp-a', name: '企業 A' },
@@ -73,22 +64,20 @@ const tenants = [
 </script>
 
 <template>
-  <div class="p-6">
-    <tollgate-console
-      api-base-url="/api"
-      admin-token="secret-token"
-      :tenants-json="tenants"
-    />
-  </div>
+  <tollgate-console
+    api-base-url="/api"
+    admin-token="your-admin-secret"
+    :tenants-json="tenants"
+  />
 </template>
 ```
 
-> **Note (Vue 3)**: Vite 設定等でカスタム要素として扱う場合は `compilerOptions.isCustomElement: (tag) => tag.startsWith('tollgate-')` を指定してください。
+> **Vue 3 / Vite 補足**: `@vitejs/plugin-vue` で `compilerOptions.isCustomElement: (tag) => tag.startsWith('tollgate-')` を設定するとカスタム要素のコンパイル警告を抑制できます。
 
-### 3. React / Next.js での利用
+#### React / Next.js
 
 ```tsx
-import React, { useEffect } from 'react'
+import { useEffect } from 'react'
 
 export function TollgateAdminPage() {
   useEffect(() => {
@@ -101,50 +90,93 @@ export function TollgateAdminPage() {
   ]
 
   return (
-    <div className="p-6">
-      {/* @ts-ignore custom element */}
-      <tollgate-console
-        api-base-url={process.env.NEXT_PUBLIC_TOLLGATE_API_URL}
-        admin-token="your-admin-secret"
-        tenants-json={JSON.stringify(tenants)}
-      />
-    </div>
+    // @ts-ignore custom element
+    <tollgate-console
+      api-base-url={process.env.NEXT_PUBLIC_TOLLGATE_API_URL}
+      admin-token="your-admin-secret"
+      tenants-json={JSON.stringify(tenants)}
+    />
   )
 }
 ```
 
-## Props (Attributes / Properties)
+---
 
-| 属性名 | 型 | 説明 | デフォルト値 / 環境変数フォールバック |
-| :--- | :--- | :--- | :--- |
-| `api-base-url` | `string` | Tollgate サーバーの Base URL (例: `http://localhost:8000`, `/api`) | `""` / `VITE_TOLLGATE_API_BASE_URL` |
-| `admin-token` | `string` | 管理者認可シークレット / Bearer トークン | `""` / `VITE_TOLLGATE_ADMIN_TOKEN` |
-| `tenant-id` | `string` | 特定テナントに限定する場合のテナントID | `""` |
-| `tenants-json` | `string` \| `TenantOption[]` | テナント一覧の配列（またはJSON文字列） | `[]` |
-| `embedded` | `boolean` | ヘッダーを非表示にしてコンポーネントのみ埋め込むモード | `false` |
-| `title` | `string` | ヘッダータイトル | `"API Key Gateway (Tollgate) 管理コンソール"` |
+## Why `@kanmon-hq/tollgate-ui`? 比較
 
-## 環境変数 (デフォルト設定)
+| 比較項目 | **`@kanmon-hq/tollgate-ui`** | **Kong Manager (OSS)** | **APISIX Dashboard** | **自前構築の管理画面** |
+| :--- | :--- | :--- | :--- | :--- |
+| **組み込み形態** | **単一 Web Component** (`<tollgate-console>`) | 独立 Web アプリ | 独立 Web アプリ | ホストフレームワーク依存 |
+| **対応フレームワーク** | **不問**（React, Next.js, Vue, Angular, Vanilla HTML） | 独立 SPA | 独立 SPA | 単一フレームワーク |
+| **CSS 隔離** | **Shadow DOM**（スタイル干渉ゼロ） | 別オリジン / iframe | 別オリジン / iframe | グローバル CSS 干渉リスクあり |
+| **デプロイ負荷** | **npm パッケージ / CDN**（追加サーバー不要） | Kong CP に同梱 | 別途 Go + フロントサーバーが必要 | 独自の構築・保守が必要 |
+| **TypeScript クライアント同梱** | **あり**（`TollgateApiClient` + 型定義） | なし | なし | 手動実装 |
+| **ライセンス** | **MPL-2.0** | Apache 2.0（Enterprise 分割あり） | Apache 2.0 | 社内専用 |
 
-ビルド時やローカル開発時、属性が省略された場合のデフォルト値を `.env` 等の環境変数で設定可能です：
+---
 
-```env
-# Tollgate UI — Environment Variables
-VITE_TOLLGATE_API_BASE_URL=http://localhost:8000
-VITE_TOLLGATE_ADMIN_TOKEN=admin-secret-key-for-local-dev
-```
+## こんなユースケースに最適
 
-## UI 上での動的エンドポイント変更
+- **既存の管理画面や BFF に API キー管理を即組み込みたい**: 別サーバーや iframe を立てずに、認証済みバックオフィス画面（React / Vue / サーバーレンダリング HTML）へ `<tollgate-console embedded>` を直接配置できます。
+- **CSS 干渉ゼロのマイクロフロントエンド構成**: Tailwind CSS v4 のスタイルが Shadow DOM 内に完全隔離されるため、ホスト側の Bootstrap・MUI・Tailwind v3 等と衝突しません。
+- **マルチテナント SaaS 運用**: テナント／サービス単位の絞り込み・カーソルページネーション、`/v1/admin/scopes` からのスコープ候補取得、24 時間猶予付きローテーション、`/v1/admin/verify`・`/v1/keys/self*` のライブテストを 1 画面で完結できます。
+- **TypeScript からの直接連携**: `TollgateApiClient` を直接インポートし、型安全なカスタム運用ツールを構築できます。
 
-- ヘッダー右上の **エンドポイントバッジ / 接続設定ボタン（⚙️）** をクリックすることで、モーダル上から API Base URL や Admin Token を動的に変更・接続テスト・即時リロードが可能です。
-- UI 上で変更した設定はブラウザの `localStorage` に保持され、リロード後も維持されます。「初期値に戻す」ボタンで環境変数/Props のデフォルト値に戻すことができます。
+> [!WARNING]
+> 本番環境の `ADMIN_API_KEY` を信頼できないブラウザへ直接配布しないでください。本番では同一オリジンの認証済み BFF / リバースプロキシ（`api-base-url="/api/tollgate"`）配下に配置し、サーバー側で `Authorization: Bearer <ADMIN_API_KEY>` を注入する構成を推奨します。
 
-## 解決優先順位 (Resolution Order)
+---
 
-1. **UI 手動設定** (`localStorage`)
-2. **Props / Attributes** (`api-base-url`, `admin-token`, `tenants-json`)
-3. **環境変数** (`VITE_TOLLGATE_*`) またはグローバル定義 (`window.__TOLLGATE_CONFIG__`)
-4. **デフォルト値** (同一オリジン / 空文字)
+## 主な機能 & エクスポート API
+
+### 内蔵コンソール機能
+
+- **API キーライフサイクル管理**: キー発行（ワンタイム平文キー表示モーダル付き）、設定更新（`name`, `scopes`, `rate_limit_rpm`, `monthly_quota`, `expires_in`, `allow_self_rotate`）、一時停止・再開、24 時間猶予付き無停止ローテーション、物理削除。
+- **マルチテナント・サービス絞り込み**: `tenant_id` / `service_id` フィルター付きカーソルページネーション一覧、および `/v1/admin/stats` による全体統計カード。
+- **動的スコープ検出**: `/v1/admin/scopes` からルート・`path_rules` のスコープ定義を取得し、フォームのタグ候補表示および「システム構成 & ルーティング」タブで一覧表示。
+- **検証 & セルフサービステスター**: `/v1/admin/verify`（キー + 要求スコープ）および `/v1/keys/self`, `/v1/keys/self/rotate`, `/v1/keys/self/revoke` を UI 上から直接検証。
+- **動的接続先設定モーダル**: 実行時に `apiBaseUrl` / `adminToken` を変更し、`/livez` + 管理者認証テストを実施。`localStorage`（`tollgate_ui_*`）に永続化でき、ワンクリックで初期値リセット可能。
+
+### パッケージエクスポート (`@kanmon-hq/tollgate-ui`)
+
+- `registerTollgateUI(tagName?: string)` *（default export）* — `<tollgate-console>` を登録（モジュール import 時に自動登録）。
+- `TollgateConsoleElement` — Web Component (`HTMLElement`) クラス本体。
+- `TollgateConsoleSFC` — 生の Vue 3 SFC。
+- `TollgateApiClient` — `/livez`, `/v1/admin/keys*`, `/v1/admin/stats`, `/v1/admin/scopes`, `/v1/admin/verify`, `/v1/keys/self*` をラップするスタンドアロン TypeScript クライアント。
+- **TypeScript 型定義**: `TollgateKey`, `KeyStatus`, `CreateKeyInput`, `CreateKeyOutput`, `UpdateKeyInput`, `RotateKeyOutput`, `VerifyKeyResult`, `TenantOption`, `TollgateConfig`, `ScopeItem`, `PathRule`。
+
+---
+
+## 設定：Props・環境変数・解決優先順位
+
+### コンポーネント属性 / Props (`<tollgate-console>`)
+
+| 属性名 | プロパティ名 | 型 | デフォルト値 / フォールバック | 説明 |
+| :--- | :--- | :--- | :--- | :--- |
+| `api-base-url` | `apiBaseUrl` | `string` | `""` / `VITE_TOLLGATE_API_BASE_URL` | Tollgate サーバーの Base URL（空文字は同一オリジン） |
+| `admin-token` | `adminToken` | `string` | `""` / `VITE_TOLLGATE_ADMIN_TOKEN` | 管理者 Bearer トークン |
+| `tenant-id` | `tenantId` | `string` | `""` | 特定テナントに限定する場合のテナント ID |
+| `tenants-json` | `tenantsJson` | `string` \| `TenantOption[]` | `[]` | 選択可能テナント一覧（`[{ id, name }]`） |
+| `embedded` | `embedded` | `boolean` | `false` | ヘッダーバナーを非表示にする埋め込みモード |
+| `title` | `title` | `string` | `"API Key Gateway (Tollgate) 管理コンソール"` | ヘッダータイトル |
+
+### ビルド時環境変数（`.env`）
+
+| 変数名 | デフォルト値 | 必須 | 説明 |
+| :--- | :--- | :---: | :--- |
+| `VITE_TOLLGATE_API_BASE_URL` | *(空)* | 任意 | Tollgate API のデフォルト Base URL。ローカル開発時は空にすると Vite プロキシ（`/v1`, `/livez`, `/healthz` → `http://localhost:8080`）経由で接続。 |
+| `VITE_TOLLGATE_ADMIN_TOKEN` | *(空)* | 任意 | ローカル開発用のデフォルト管理者トークン。 |
+
+### 設定の解決優先順位
+
+上から順に優先されます：
+
+1. **UI 手動設定**（`localStorage`: `tollgate_ui_api_base_url`, `tollgate_ui_admin_token`）
+2. **コンポーネント属性 / Props**（`api-base-url`, `admin-token`, `tenants-json`）
+3. **グローバル設定**（`window.__TOLLGATE_CONFIG__`）または **ビルド時環境変数**（`VITE_TOLLGATE_*`）
+4. **デフォルト値**（同一オリジン `""` / 空文字）
+
+---
 
 ## 開発
 
@@ -152,13 +184,27 @@ VITE_TOLLGATE_ADMIN_TOKEN=admin-secret-key-for-local-dev
 # 依存関係インストール
 npm install
 
-# 開発サーバー起動 (http://localhost:5173/)
+# Vite 開発サーバー起動 (http://localhost:5173, /v1, /livez, /healthz を http://localhost:8080 へプロキシ)
 npm run dev
 
-# Web Components ライブラリビルド
+# 型チェックおよび ESM + UMD + .d.ts バンドルビルド (dist/)
 npm run build
+
+# ビルド結果のプレビュー
+npm run preview
 ```
+
+---
+
+## 詳細ドキュメント & AI エージェント向けリファレンス
+
+- [AGENTS.md](AGENTS.md) — コーディングエージェント向け技術リファレンス（エクスポート、Props、API クライアント、設定解決順）
+- [llms.txt](llms.txt) — `llmstxt.org` 準拠の LLM 向けプロジェクトインデックス
+- [Tollgate 本体リポジトリ](https://github.com/kanmon-hq/tollgate) — Go 製 API キー管理 & レート制限ゲートウェイ
+- [コントリビューションガイド](CONTRIBUTING.ja.md) ([English](CONTRIBUTING.md)) · [セキュリティポリシー](SECURITY.md)
+
+---
 
 ## ライセンス
 
-MPL-2.0
+本プロジェクトは [Mozilla Public License 2.0 (MPL-2.0)](LICENSE) の下で公開されています。

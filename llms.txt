@@ -1,0 +1,38 @@
+# @kanmon-hq/tollgate-ui
+
+> `@kanmon-hq/tollgate-ui` is an embeddable, framework-agnostic Web Components admin console (`<tollgate-console>`) and TypeScript client (`TollgateApiClient`) for the Tollgate API Key Management & Rate Limiting Gateway. Built with Vue 3, TypeScript, Tailwind CSS v4, and Shadow DOM style isolation, it embeds cleanly into React, Next.js, Vue, Angular, or Vanilla HTML apps.
+
+## Minimal Usage
+
+```bash
+npm install @kanmon-hq/tollgate-ui
+```
+
+```html
+<script type="module" src="https://unpkg.com/@kanmon-hq/tollgate-ui/dist/tollgate-ui.js"></script>
+<tollgate-console
+  api-base-url="/api/tollgate"
+  tenants-json='[{"id":"tenant-corp-a","name":"Corp A"}]'
+></tollgate-console>
+```
+
+## Core Documentation
+
+- [README.md](README.md): Overview, Quick Start (HTML/CDN, Vue 3, React/Next.js), comparison table, component props, environment variables, and configuration resolution order.
+- [AGENTS.md](AGENTS.md): Token-efficient technical reference for coding agents (exports, props, `TollgateApiClient` methods, dev proxy, build invariants).
+- [CONTRIBUTING.md](CONTRIBUTING.md): Contribution workflow, local dev setup, coding standards, and PR checklist.
+- [Tollgate Backend Repository](https://github.com/kanmon-hq/tollgate): Core Go API key management and distributed rate-limiting reverse proxy.
+
+## Source Code Entry Points
+
+- [src/index.ts](src/index.ts): Package exports (`registerTollgateUI`, `TollgateConsoleElement`, `TollgateConsoleSFC`, `TollgateApiClient`, TypeScript types).
+- [src/api/client.ts](src/api/client.ts): TypeScript HTTP client for Tollgate Admin and Self-Service APIs.
+- [src/config.ts](src/config.ts): `window.__TOLLGATE_CONFIG__` and `VITE_TOLLGATE_*` default resolver.
+- [src/components/TollgateConsole.ce.vue](src/components/TollgateConsole.ce.vue): Root `<tollgate-console>` custom element component.
+- [src/types/index.ts](src/types/index.ts): Shared TypeScript interfaces for keys, scopes, stats, and verification results.
+
+## Optional
+
+- [README.ja.md](README.ja.md): Japanese README.
+- [CONTRIBUTING.ja.md](CONTRIBUTING.ja.md): Japanese contributing guide.
+- [SECURITY.md](SECURITY.md): Security policy.
