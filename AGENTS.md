@@ -75,6 +75,7 @@ vite.config.ts                      # Library build & dev proxy config (port 517
 ## 6. Build, Dev Proxy & Invariants
 
 - **Dev server**: `npm run dev` runs Vite on `:5173` and proxies `/v1`, `/livez`, `/healthz` to `http://localhost:8080`.
+- **Unit tests**: `npm test` runs `vitest run` (`src/api/client.test.ts`).
 - **Build & type-check**: `npm run build` executes `vue-tsc --noEmit && vite build`.
 - **Publishing invariant**: Keep package scope `@kanmon-hq/tollgate-ui`, `repository.url`, and `publishConfig.registry` (`https://npm.pkg.github.com`) intact in `package.json`.
 - **Secret handling invariant**: Never hardcode production admin tokens in source files; use `.env` for local development or server-side BFF header injection in production.
